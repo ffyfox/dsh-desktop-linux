@@ -1,5 +1,5 @@
 diff --git a/apps/desktop-publisher/tests/desktop-auto-update-environment.spec.ts b/apps/desktop-publisher/tests/desktop-auto-update-environment.spec.ts
-index 3e333b7..1f86a5c 100644
+index dc951cf..9e06e8b 100644
 --- a/apps/desktop-publisher/tests/desktop-auto-update-environment.spec.ts
 +++ b/apps/desktop-publisher/tests/desktop-auto-update-environment.spec.ts
 @@ -110,8 +110,11 @@ describe('desktop auto-update environment', () => {
