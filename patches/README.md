@@ -1,6 +1,6 @@
 # 补丁
 
-按文件名顺序应用（见 `scripts/apply-patches.sh`），全部相对上游 `841f76d3`（tag `dsh-v0.2.3-alpha.3`）。
+按文件名顺序应用（见 `scripts/apply-patches.sh`），全部相对上游 `da0d9842`（tag `dsh-v0.2.3-alpha.4`）。
 
 组织约定：**一条改动只属于一个补丁**。每个补丁都是相对同一个基线的独立 diff，改动互不重复、
 按编号应用（顺序依赖见下）。补丁由 `git diff -- <files>` 从开发工作树生成；**一个文件可以被
@@ -27,11 +27,11 @@ hunk 一起带进来。
 `tests/preload-windows.client.spec.ts`、`tests/welcome-window.spec.ts` 与 `packages/client/ui-sidebar/src/client/SidebarRoot.module.css`，同样依赖于前序补丁落位；因此 `apply-patches.sh --check` 对干净树只会让
 `0001`–`0016` 逐个通过，全套验证需走顺序 `git apply` 与 `patch -Np1`。
 
-已验证（0.2.3-alpha.3）：相对 `0.2.3-alpha.2` 共 1150 笔提交（核心变化：React `18.2.0` → `19.3.1`、Linux Office 引擎由 `@deepseek-ai/libreoffice-kit-wasm` 切换为原生 `@deepseek-ai/libreoffice-kit-linux-{x64,arm64}-glibc@0.2.4`、`DesktopHostProcess` 构造改为 `options` 对象并新增 `frameReceiverPath`/`channels`、`prepare-dsh.ts` 引入 `runtime:native-packages`、移除旧版 `installed-update-*`/`preparedRuntimeVersion` 并改默认更新通道为 `stable`；Node 门槛 `^24.22.3 || >=26.13.1`、pnpm `11.28.5`、Electron `44.11.5` 与 `primary-runtime` Node `24.22.3` 均未变）；17 个补丁中 3 个逐字节未变（`0010`/`0011`/`0012`）、9 个干净三路合并、5 个按上游结构手工适配（`0004`/`0008`/`0017`/`0018`/`0019`）。
-`0001`–`0016` 在干净树独立 `git apply --check` 全过；17 个补丁按序打在完整的上游 release 源码包（tag `dsh-v0.2.3-alpha.3`）与 `git archive` 上，`patch -Np1 --fuzz=0`（makepkg 的 `prepare()`）与 `git apply`（`apply-patches.sh` / CI）均干净通过且两条路线逐字节一致；`makepkg --verifysource` 校验 19 项 source 全部通过。
-`build.sh --all` 一次出齐三格式：AppImage `433,395,822` B（sha256 `9ba1c204…`）、deb `341,376,536` B（`fb3bd239…`）、rpm `292,262,035` B（`e96d085a…`），`runtime:native-packages`、`runtime:primary-smoke`、`runtime:smoke` 与 `smoke-packaged-runtime`（含原生 LibreOffice 文档转换往返）均通过。
-`verify.sh --runtime` **49 通过 / 0 失败 / 7 跳过**（6 个为旧版 `0.2.3-alpha.1`/`0.2.3-alpha.2` 产物跳过、1 个为 `3080` 未监听）：核心二进制最高 GLIBC `2.28`（≤ 2.31）、原生 LibreOffice 二进制 `bin/dsoffice` 最高 GLIBC `2.28`（≤ 2.31）、可选语音 `2.32`（≤ 2.32），Host 跑在 `primary-runtime` Node `24.22.3` 上且收到 `DSH_DESKTOP_RESOURCES_PATH`（`0017`），`data-windows-titlebar` 与 `[data-windows-menu]` 在场（`0016`），2 个渲染进程均在独立 user namespace 且 seccomp 生效，StatusNotifierItem 托盘菜单可读，共享根隔离且真实 `~/.dsh` 未被触碰。产物内 `resources/runtime/cli` 不存在、`dsh/package.json` 版本 `0.2.3-alpha.3`、Electron `44.11.5`、`resources/app/package.json` 的 `dshBuildCommit` 记 `841f76d3…`（`dshBuildDirty: true`）。
-去代理下上游桌面单测（`apps/desktop/tests` + `apps/desktop-host/tests`）`181` 文件（`176` 通过 / `5` 跳过）`2265` 通过 / `42` 跳过 / `0` 失败，补丁波及的 6 个包外单测（`desktop-publisher`、`ui-brand-official`、`ui-layout/app-frame`、`ui-sidebar`、`client-build-environment`）`6` 文件 `168` 用例全通过。
+已验证（0.2.3-alpha.4）：相对 `0.2.3-alpha.3` 共 737 笔提交、4,036 个文件变更（核心变化：桌面更新渠道扩为 `nightly`/`stable`/`develop` 并新增 `updatesChannelUnlock` IPC、桌面端新增远程配置持久缓存 `@deepseek-ai/dsh-remote-config`、新增 Windows Computer Use 原生辅助程序打包（`win32` 门控，不影响 Linux）、`apps/desktop` 构建脚本切至 `tsc-compat -b`（默认仍 TypeScript 6）、`AppFrame` 新增 `sidebarOccupied` 与窄屏抽屉浮层防截断；Node 门槛 `^24.22.3 || >=26.13.1`、pnpm `11.28.5`、Electron `44.11.5`、`primary-runtime` Node `24.22.3` 与原生 Office 引擎 `@deepseek-ai/libreoffice-kit-linux-{x64,arm64}-glibc@0.2.4` 均未变）；17 个补丁中 5 个逐字节未变（`0005`/`0009`/`0010`/`0011`/`0012`）、10 个干净三路合并（含 `0004` 自动带入 `verifyWindowsCuaHelper` 守卫）、2 个按上游结构手工适配（`0001` JSDoc `'develop'` 渠道、`0018` `AppFrame.tsx` 的 `!sidebarOccupied ||`）。
+`0001`–`0016` 在干净树独立 `git apply --check` 全过；17 个补丁按序打在完整的上游 release 源码包（tag `dsh-v0.2.3-alpha.4`）与 `git archive` 上，`patch -Np1 --fuzz=0`（makepkg 的 `prepare()`）与 `git apply`（`apply-patches.sh` / CI）均干净通过且两条路线逐字节一致（除 GNU patch 留下的 `.orig` 备份）；`makepkg --verifysource` 校验 19 项 source 全部通过。
+`build.sh --all` 一次出齐三格式：AppImage `436,831,165` B（sha256 `6119d5cc…`）、deb `344,060,552` B（`807068dd…`）、rpm `291,779,979` B（`0f480725…`），`runtime:primary-smoke`、`runtime:smoke` 与 `smoke-packaged-runtime`（含原生 LibreOffice 文档转换往返与离线插件装卸）均通过。
+`verify.sh --runtime` **49 通过 / 0 失败 / 7 跳过**（6 个为旧版 `0.2.3-alpha.2`/`0.2.3-alpha.3` 产物跳过、1 个为 `3080` 未监听）：核心二进制最高 GLIBC `2.28`（≤ 2.31）、原生 LibreOffice 二进制 `bin/dsoffice` 最高 GLIBC `2.28`（≤ 2.31）、可选语音 `2.32`（≤ 2.32），Host 跑在 `primary-runtime` Node `24.22.3` 上且收到 `DSH_DESKTOP_RESOURCES_PATH`（`0017`），`data-windows-titlebar` 与 `[data-windows-menu]` 在场（`0016`），2 个渲染进程均在独立 user namespace 且 seccomp 生效，StatusNotifierItem 托盘菜单可读，共享根隔离且真实 `~/.dsh` 未被触碰。产物内 `resources/runtime/cli` 不存在、`dsh/package.json` 版本 `0.2.3-alpha.4`、Electron `44.11.5`、`resources/app/package.json` 的 `dshBuildCommit` 记 `da0d9842…`（`dshBuildDirty: true`）。
+去代理下上游桌面单测（`apps/desktop/tests` + `apps/desktop-host/tests`）`183` 文件（`178` 通过 / `5` 跳过）`2316` 通过 / `42` 跳过 / `0` 失败，补丁波及的 6 个包外单测（`desktop-publisher`、`ui-brand-official`、`ui-layout/app-frame`、`ui-sidebar`、`client-build-environment`）`6` 文件 `172` 用例全通过。
 
 **编号 `0014` 已作废，空号不复用。** 它当年把 lockfile 里 electron 的解析从 44.0.0 提到 44.4.5
 （那个版本的 Linux 托盘在 KDE 与 GNOME 下都注册不上）；0.2.1-alpha.2 的 lockfile 自己解析到 44.7.0，
@@ -162,7 +162,7 @@ Chromium 的 undo 栈）。测试上 `main-startup.spec.ts` 的平台菜单用�
 座位由 React 条件挂载，注入 CSS 两头都够不着。所以在 `ui-layout` / `ui-sidebar` 里加
 `data-platform='linux'` 分支，条件是「linux 且没有 `data-windows-titlebar` 标记」，也就是玻璃模式
 （普通模式由 `0016` 打这个标记，因此完全不受影响）。与上游窄屏抽屉 `drawer` 的布局条件并存：
-`AppFrame.tsx` 中 `collapsedWidth` 为 `drawer || darwin || linuxGlass || windowsTitlebar ? 0 : SIDEBAR_COLLAPSED`，
+`AppFrame.tsx` 中 `collapsedWidth` 为 `!sidebarOccupied || drawer || darwin || linuxGlass || windowsTitlebar ? 0 : SIDEBAR_COLLAPSED`，
 `leadingMounted` 为 `drawer || (darwin || linuxGlass) && sidebarCollapsed`；`SidebarRoot.tsx` 的
 `drawer` 判断与 `stripDesktop` 并存，玻璃模式仍然把开关放在侧栏顶部、收起后交给 frame 的 `shell.leading`。
 
@@ -288,9 +288,9 @@ GNOME 的桌面双击最大化还没跑（留给实机复核与三发行版矩�
 ## 注意
 
 - **补丁全部应用后，上游自己的桌面单测应该零失败 —— 这是「改了行为、spec 有没有跟上」的判据。**
-  实测 2026-11-28（0.2.3-alpha.3）：`~/.local/share/dsh-pnpm-11/node_modules/.bin/pnpm exec vitest run
+  实测 2026-12-05（0.2.3-alpha.4）：`~/.local/share/dsh-pnpm-11/node_modules/.bin/pnpm exec vitest run
   apps/desktop/tests apps/desktop-host/tests`
-  → 0 失败（181 个文件：176 通过 / 5 跳过；2307 个用例：2265 通过 / 42 跳过）；补丁波及的 6 个包外 spec（含 `desktop-publisher`、`ui-layout/app-frame` 与 `ui-sidebar`）168/168 通过。**改源码行为的补丁要在同一个补丁里改掉对应的 spec**（`0008`、
+  → 0 失败（183 个文件：178 通过 / 5 跳过；2358 个用例：2316 通过 / 42 跳过）；补丁波及的 6 个包外 spec（含 `desktop-publisher`、`ui-layout/app-frame` 与 `ui-sidebar`）172/172 通过。**改源码行为的补丁要在同一个补丁里改掉对应的 spec**（`0008`、
   `0016` 就是这么做的，其中 `0008` 与 `0016` 共用 `tests/main-startup.spec.ts`）。`scripts/` 与 CI
   都不跑上游单测。跑的时候注意三点：用隔离版 pnpm 11（`~/.local/share/dsh-pnpm-11/node_modules/.bin/pnpm`，
   本机 11.7.0；本机 `/usr/bin/pnpm` 已是 12.14.0 的 ELF、`~/.npm-global/bin/pnpm` 是 9.15.4，

@@ -22,7 +22,7 @@ index f1d1d1b..bfa2259 100644
    const runId = randomUUID() as PluginOperationRunId
    const authentication = receiveDesktopSecret(process)
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index 0924ad3..66a293f 100644
+index 81f4035..7d0a8d6 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
 @@ -205,6 +205,8 @@ interface RuntimeResources {
@@ -43,7 +43,7 @@ index 0924ad3..66a293f 100644
  }
  
  function developmentPrimaryRuntime(): string {
-@@ -550,7 +552,14 @@ async function main(): Promise<void> {
+@@ -553,7 +555,14 @@ async function main(): Promise<void> {
      owner => isMandatory() || updateOverlays.input(owner).blocked)
    const backend = new DesktopBackendController((onFailure) => {
      const host = new DesktopHostProcess(
