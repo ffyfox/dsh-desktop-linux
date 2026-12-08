@@ -15,7 +15,7 @@ index 7ea30e1..57f8a38 100644
      }
      if (event === 'disconnect') child.disconnect()
 diff --git a/apps/desktop-host/src/cli.ts b/apps/desktop-host/src/cli.ts
-index 10757b7..a5be600 100644
+index 10757b7..79a318f 100644
 --- a/apps/desktop-host/src/cli.ts
 +++ b/apps/desktop-host/src/cli.ts
 @@ -1,5 +1,6 @@
@@ -25,7 +25,21 @@ index 10757b7..a5be600 100644
  import { basename, delimiter, dirname, join, resolve } from 'node:path'
  import { runCli } from '@deepseek-ai/dsh/lib/bin.js'
  
-@@ -33,11 +34,28 @@ export async function runDesktopCli(supportDir: string): Promise<void> {
+@@ -25,7 +26,12 @@ export async function runDesktopCli(supportDir: string): Promise<void> {
+       command: process.execPath,
+       args: ['--expose-internals', join(supportDir, 'primary-runtime', 'dependencies', 'pnpm', 'bin', 'pnpm.mjs')],
+       env: {
+-        ELECTRON_RUN_AS_NODE: '1',
++        // Electron hosts this process where the shell selected it, and package scripts then have to
++        // re-enter Node mode. Linux hosts it under a standalone Node instead, which those same scripts
++        // must not read as Electron when they select prebuilt native binaries.
++        ...(process.versions.electron === undefined
++          ? { DSH_DESKTOP_NODE_ELECTRON: '0' }
++          : { ELECTRON_RUN_AS_NODE: '1' }),
+         DSH_DESKTOP_NODE_EXECUTABLE: process.execPath,
+         PATH: `${join(supportDir, 'bin')}${delimiter}${process.env.PATH ?? ''}`,
+       },
+@@ -33,11 +39,28 @@ export async function runDesktopCli(supportDir: string): Promise<void> {
    })
  }
  
@@ -264,6 +278,21 @@ index 680b439..63144b4 100644
 +    }),
    }
  }
+diff --git a/apps/desktop/tests/desktop-cli.spec.ts b/apps/desktop/tests/desktop-cli.spec.ts
+index 020f3d7..d3da528 100644
+--- a/apps/desktop/tests/desktop-cli.spec.ts
++++ b/apps/desktop/tests/desktop-cli.spec.ts
+@@ -24,7 +24,9 @@ it.each(['system-bin', undefined])('dispatches with bundled pnpm when PATH is %s
+       command: process.execPath,
+       args: ['--expose-internals', join(support, 'primary-runtime', 'dependencies', 'pnpm', 'bin', 'pnpm.mjs')],
+       env: {
+-        ELECTRON_RUN_AS_NODE: '1',
++        ...(process.versions.electron === undefined
++          ? { DSH_DESKTOP_NODE_ELECTRON: '0' }
++          : { ELECTRON_RUN_AS_NODE: '1' }),
+         DSH_DESKTOP_NODE_EXECUTABLE: process.execPath,
+         PATH: `${join(support, 'bin')}${delimiter}${path ?? ''}`,
+       },
 diff --git a/apps/desktop/tests/host-process.spec.ts b/apps/desktop/tests/host-process.spec.ts
 index 8bd4db0..c1776b5 100644
 --- a/apps/desktop/tests/host-process.spec.ts
