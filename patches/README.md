@@ -7,7 +7,7 @@
 多个补丁触及**，此时必须按「基线 + 只有这一个补丁」的隔离树取 diff，否则会把另一个补丁的
 hunk 一起带进来。
 
-**`0017`、`0018` 与 `0019` 是这条约定的三个已知例外。**
+**`0017`、`0018`、`0019` 与 `0020` 是这条约定的四个已知例外。**
 
 `0017` 的 5 个文件（`src/node-environment.ts`、`src/main.ts`、`tests/host-process.spec.ts`、
 `tests/node-environment.spec.ts`、`desktop-host/src/index.ts`）全部也属于 `0008`，而且它的 diff 上下文含
@@ -24,7 +24,7 @@ hunk 一起带进来。
 的 `SidebarRoot.tsx` / `SidebarRoot.module.css` / `tests/sidebar-root.client.spec.tsx`，以及 `ui-plugin-manager` / `ui-schedule` 的两个页面样式表
 `src/client/PluginManagerPage.module.css` / `src/client/TaskManagerPage.module.css`），
 其中 4 个是新增文件。`0019` 共用 `src/main.ts`、`src/preload-windows.ts`、`src/welcome-window.ts`、`tests/main-startup.spec.ts`、
-`tests/preload-windows.client.spec.ts`、`tests/welcome-window.spec.ts` 与 `packages/client/ui-sidebar/src/client/SidebarRoot.module.css`，同样依赖于前序补丁落位；因此 `apply-patches.sh --check` 对干净树只会让
+`tests/preload-windows.client.spec.ts`、`tests/welcome-window.spec.ts` 与 `packages/client/ui-sidebar/src/client/SidebarRoot.module.css`，同样依赖于前序补丁落位；`0020` 共用 `scripts/prepare-runtime.ts`、`src/main.ts` 与 `tests/main-startup.spec.ts`，同样依赖于前序补丁落位。因此 `apply-patches.sh --check` 对干净树只会让
 `0001`–`0016` 逐个通过，全套验证需走顺序 `git apply` 与 `patch -Np1`。
 
 已验证（0.2.3-alpha.4）：相对 `0.2.3-alpha.3` 共 737 笔提交、4,036 个文件变更（核心变化：桌面更新渠道扩为 `nightly`/`stable`/`develop` 并新增 `updatesChannelUnlock` IPC、桌面端新增远程配置持久缓存 `@deepseek-ai/dsh-remote-config`、新增 Windows Computer Use 原生辅助程序打包（`win32` 门控，不影响 Linux）、`apps/desktop` 构建脚本切至 `tsc-compat -b`（默认仍 TypeScript 6）、`AppFrame` 新增 `sidebarOccupied` 与窄屏抽屉浮层防截断；Node 门槛 `^24.22.3 || >=26.13.1`、pnpm `11.28.5`、Electron `44.11.5`、`primary-runtime` Node `24.22.3` 与原生 Office 引擎 `@deepseek-ai/libreoffice-kit-linux-{x64,arm64}-glibc@0.2.4` 均未变）；17 个补丁中 5 个逐字节未变（`0005`/`0009`/`0010`/`0011`/`0012`）、10 个干净三路合并（含 `0004` 自动带入 `verifyWindowsCuaHelper` 守卫）、2 个按上游结构手工适配（`0001` JSDoc `'develop'` 渠道、`0018` `AppFrame.tsx` 的 `!sidebarOccupied ||`）。
@@ -53,7 +53,7 @@ hunk 一起带进来。
 | `0001-desktop-target-model-add-linux-x64.patch` | `desktop-build-paths.{mjs,d.mts}`、`apps/desktop-publisher/src/desktop-auto-update-environment.{mjs,d.mts}`、`apps/desktop-publisher/src/desktop-release-store.ts`、`retain-desktop-ci.ts` | target 白名单加 `linux-x64` 与 `linux-arm64`（`arm64` 折入现有补丁，文件名保留 `-x64` 历史名）；`desktopTargetPlatform` 返回 `'linux'`；新增 `desktopElectronExecutablePath()`；保留清单的 schema 认出两个 Linux target，并放宽 `retain-desktop-ci.ts` 中 `route.target` 的包含判断，避免 `tsc -p tsconfig.host.json` 报错 |
 | `0002-package-target-add-linux-x64.patch` | `package-target.ts`、`desktop-upload-plan.ts` | 打包目标表加 `linux-x64` 与 `linux-arm64`；宿主守卫改为「宿主架构 == 目标架构」（交叉构建在 prepare 阶段即需执行目标平台的 Electron / Node / Python，必须原生构建） |
 | `0003-electron-builder-linux-configuration.patch` | `electron-builder-config.mjs`、`electron-builder.config.d.mts`、`tests/installer-packaging.spec.ts` | Linux 关闭 asar；显式 `executableName`；Linux 不嵌入强制更新策略；Linux 的打包格式与包元数据来自发布设置（见 `0011`）；显式钉住 deb/rpm 的 `packageName` / `packageCategory` 与 `linux.synopsis`；显式列出 deb/rpm 运行依赖并去掉 Electron 既不链接也不加载的 `libxss1` / `libXScrnSaver`（指定 `depends` 会替换整个默认数组，其余默认项保留；单测改为对着 `FpmTarget.getDefaultDepends()` 核这份数组，上游新增默认项时测试会红）；用 `appImage.executableArgs: []` 去掉 legacy 工具集写死的 `--no-sandbox`；Linux 图标显式指定为 SVG —— 单个 PNG 文件会被 electron-builder **原样按自身像素尺寸**装进 `hicolor/1024x1024/apps`，而多个发行版的 `hicolor/index.theme` 并不声明该目录（Arch 就没有），图标会解析不到；SVG 落到 `hicolor/scalable/apps`，所有发行版都声明 |
-| `0004-prepare-target-electron-distribution.patch` | `prepare-dsh.ts`、`prepare-runtime.ts` | Electron 分发路径按 target 推导，不再假设「非 mac 即 win32」；打包期 `pnpm install` / 运行时冒烟改用 Host 运行时；`versions.json.node` 记为 payload 实际运行的 Node 版本；Linux 上整块跳过 `prepare:cli`（见「注意」） |
+| `0004-prepare-target-electron-distribution.patch` | `prepare-dsh.ts`、`prepare-runtime.ts` | Electron 分发路径按 target 推导，不再假设「非 mac 即 win32」；打包期 `pnpm install` / 运行时冒烟改用 Host 运行时；`versions.json.node` 记为 payload 实际运行的 Node 版本；Linux 上最初整块跳过 `prepare:cli`（后由 `0020` 接管产出 Linux 专属启动器与 worker） |
 | `0005-desktop-linux-release-settings.patch` | `desktop-package-environment.{mjs,d.mts}`、`desktop-toolchain-preflight.ts`、`.gitignore`、`.env.linux.example`、`tests/desktop-package-environment.spec.ts` | 支持 `.env.linux`（读取dotenv 逻辑随上游在 `desktop-file-settings.mjs`，Linux 白名单留在常量与平台分支）；Linux 不套用 Windows/macOS 专属设置；Linux 不要求策略 origin；修掉 `win32 ? … : macOS` 的隐含假设；Linux 文件白名单加 `MAINTAINER`/`HOMEPAGE`（并从环境里剥掉，保证发布设置只由文件拥有）；打了 rpm 才预检 `rpmbuild` |
 | `0006-desktop-package-linux-scripts.patch` | `apps/desktop/package.json`、`scripts/client-build-environment.ts` 与其单测、`packages/client/ui-brand-official/src/client/index.ts` 与其单测 | `package:linux:{x64,arm64}` 与 `package:linux:{x64,arm64}:dir`；未签名 Linux 包的官方品牌层适配（见下） |
 | `0007-tests-linux-x64-supported.patch` | `apps/desktop/tests/{desktop-build-paths,package-target}.spec.ts`、`apps/desktop-publisher/tests/desktop-auto-update-environment.spec.ts` | 把「断言 Linux 抛错」改成「断言 `linux-x64` 与 `linux-arm64` 受支持」 |
@@ -260,6 +260,12 @@ Hyprland 那张表里欢迎窗是 620×720、KDE 是 600×700 —— 同一个 `
 GNOME 的桌面双击最大化还没跑（留给实机复核与三发行版矩阵）。
 左置按钮复验（0.2.2-rc.5 `--dir` 构建，1280×820，隔离 keyfile）：Hyprland 0.57.2 / Wayland（`adw-gtk3`）下 `close,minimize,maximize:` 测得 `env(titlebar-area-x)` = 113（覆盖层宽 1167 / 1280），展开态切换钮 x=125..153、菜单 x=161 起，收起态切换钮 x=125..153、New Session x=161..189、菜单 x=197 起；对照 `:close` 下 `env(titlebar-area-x)` = 0（覆盖层宽 1241 / 1280），展开态切换钮 x=12..40、菜单 x=48 起，收起态切换钮 x=12..40、New Session x=48..76、菜单 x=84 起。KDE Plasma 6 / Wayland（`Breeze`）下 `close,minimize,maximize:` 测得 `env(titlebar-area-x)` = 72（覆盖层宽 1208 / 1280），展开态切换钮 x=84..112、菜单 x=120 起，收起态切换钮 x=84..112、New Session x=120..148、菜单 x=156 起，双态均无重叠。
 
+## 让 Linux 也支持内置 `dsh` 命令与菜单管理（0020）
+
+| 补丁 | 覆盖文件 | 内容 |
+|---|---|---|
+| `0020-desktop-linux-cli-command.patch` | `apps/desktop/cli/dsh-linux`（新增）、`apps/desktop/scripts/prepare-cli.ts`、`apps/desktop/scripts/prepare-runtime.ts`、`apps/desktop/src/command-manager-entry.ts`、`apps/desktop/src/command-management.ts`、`apps/desktop/src/main.ts`、`apps/desktop/tests/{cli-launcher,command-manager-flow,main-startup}.spec.ts` | 新增 `cli/dsh-linux` 启动脚本（递归解析多层软链至 `resources/`，清除外部 `ELECTRON_RUN_AS_NODE`，由 `primary-runtime` 真 Node 带 `--expose-internals` 执行 `dsh-desktop-host/lib/cli.js`）；`prepare-cli.ts` 与 `prepare-runtime.ts` 为 Linux 产出 `runtime/cli/bin/dsh`（`chmod 0755`）与 `command-manager.js`，并保持不复制 `command-path.ps1` 与 macOS `link-entry`；`command-manager-entry.ts` 将 `/usr/local/bin/dsh` 管理与 `umask(0o022)` 放宽到 Linux（非 darwin 由 `command-installation.ts` 原生调 `fs/promises.link()`，无需编译 `link-entry.c`）；`command-management.ts` 为 Linux 补充 `/usr/bin/pkexec /usr/bin/env -i` 提权路径、将取消码 `126` 映射为 `ECANCELED`、缺失 `pkexec` 或认证代理（`ENOENT` / `127`）时在错误详情给出手动 `sudo ln -s` 兜底命令，并启用 `shellCommand()` 遮蔽检查；`main.ts` 在非 AppImage（`APPIMAGE` 未设置）下开放「管理 dsh 命令…」菜单项，AppImage 临时挂载运行时隐藏该入口，避免建出死链且不改动 8 语言 `locale.ts` |
+
 ## Arch 包与 deb/rpm 构建树的差异（无害）
 
 同一份上游代码、两套构建入口（`build.sh` 在 `upstream/` 里出 AppImage / deb / rpm，`makepkg` 在
@@ -345,12 +351,7 @@ GNOME 的桌面双击最大化还没跑（留给实机复核与三发行版矩�
   （0003 + 0013）与 `src/main.ts`（0008 + 0013 + 0016 + 0017）被多个补丁触及，它们的 diff 取自「基线 +
   只有这一个补丁」的隔离树，所以后一个补丁落下去时命中 offset；GNU patch 遇到 offset 会各留一份
   `<文件>.orig`。备份不进产物，两个文件最终内容与开发工作树逐字节一致。
-- **rc.2 新增的 `prepare:cli` 在 Linux 上整块跳过（`0004`）。** `prepareDesktopCli(dir, platform)` 的
-  形参是 `'darwin' | 'win32'`（不含 `linux`），它拷的 `apps/desktop/cli/dsh` 是 macOS 脚本
-  （内部 exec `$resources/../MacOS/DeepSeek Harness`），`link-entry` 要 clang 编译，
-  `command-manager-entry.js` 走 `/usr/local/bin/dsh` 与 PowerShell；而 rc.2 里触发这套东西的菜单项
-  本身就 gate 在 `darwin` / `win32`。Linux 上没有入口，硬跑还会把 macOS 启动器塞进产物，
-  所以这一段包进 `if (platform !== 'linux')`，Linux 不产出 `runtime/cli`。
+- **最初跳过 `prepare:cli` 的历史背景（已由 `0020` 接管）。** 上游 rc.2 新增的 `prepareDesktopCli(dir, platform)` 原先只支持 `'darwin' | 'win32'`，`cli/dsh` 硬编码了 `../MacOS/DeepSeek Harness` 与 `app.asar`，`link-entry` 要 macOS `clang` 编译。早期 `0004` 因此在 Linux 整块跳过 `prepare:cli`；现在由 `0020` 改为产出独立的 `cli/dsh-linux`（走 `primary-runtime` 真 Node）与 `command-manager.js` 并跳过 `link-entry` / `command-path.ps1`，不再把 macOS 启动器塞进 Linux 产物。
 - **`0.2.3-alpha.3` 新增的 `runtime:native-packages` 目前在 Linux 上为空操作，需在后续同步留意。**
   `apps/desktop/scripts/native-package-builds.mjs` 会扫描 `@deepseek-ai/dsh-*` 包中声明的 `dsh.native` 字段并编译校验 `.node` 产物，但其 `matchingArchitecture()` 当前仅识别 Mach-O（`darwin`）与 PE（`win32`），对 Linux ELF 恒返回 `false`。目前上游工作区中 0 个包声明 `dsh.native`，因此 `prepare:dsh` 在 Linux 上直接跳过；若后续版本有任何 `@deepseek-ai/dsh-*` 启用该字段，须为 Linux ELF 补齐架构校验分支。
 - **`dsh` CLI 找 runtime 的路径取决于 asar 开不开（`0008` 的教训）。** `apps/desktop-host/src/cli.ts`
