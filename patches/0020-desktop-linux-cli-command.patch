@@ -1,0 +1,394 @@
+diff --git a/apps/desktop/cli/dsh-linux b/apps/desktop/cli/dsh-linux
+new file mode 100644
+index 0000000..c1daac4
+--- /dev/null
++++ b/apps/desktop/cli/dsh-linux
+@@ -0,0 +1,15 @@
++#!/bin/sh
++# Run the installed CLI without changing the invoking shell or working directory.
++set -e
++launcher=$0
++while [ -L "$launcher" ]; do
++  directory=$(CDPATH= cd -- "$(dirname -- "$launcher")" && pwd -P)
++  target=$(readlink "$launcher")
++  case "$target" in
++    /*) launcher=$target ;;
++    *) launcher=$directory/$target ;;
++  esac
++done
++resources=$(CDPATH= cd -- "$(dirname -- "$launcher")/../../.." && pwd -P)
++unset ELECTRON_RUN_AS_NODE
++exec "$resources/runtime/primary-runtime/dependencies/node/bin/node" --expose-internals "$resources/app/dsh/node_modules/@deepseek-ai/dsh-desktop-host/lib/cli.js" "$@"
+diff --git a/apps/desktop/scripts/prepare-cli.ts b/apps/desktop/scripts/prepare-cli.ts
+index d2b9e14..0902ab6 100644
+--- a/apps/desktop/scripts/prepare-cli.ts
++++ b/apps/desktop/scripts/prepare-cli.ts
+@@ -8,10 +8,11 @@ import { join } from 'node:path'
+  * @param destination - Physical runtime/cli directory prepared for the application.
+  * @param platform - Target Desktop operating system.
+  */
+-export function prepareDesktopCli(destination: string, platform: 'darwin' | 'win32'): void {
+-  const name = platform === 'win32' ? 'dsh.cmd' : 'dsh'
+-  const command = join(destination, 'bin', name)
++export function prepareDesktopCli(destination: string, platform: 'darwin' | 'win32' | 'linux'): void {
++  const sourceName = platform === 'win32' ? 'dsh.cmd' : platform === 'linux' ? 'dsh-linux' : 'dsh'
++  const targetName = platform === 'win32' ? 'dsh.cmd' : 'dsh'
++  const command = join(destination, 'bin', targetName)
+   mkdirSync(join(destination, 'bin'), { recursive: true })
+-  copyFileSync(join(import.meta.dirname, '..', 'cli', name), command)
+-  if (platform === 'darwin') chmodSync(command, 0o755)
++  copyFileSync(join(import.meta.dirname, '..', 'cli', sourceName), command)
++  if (platform === 'darwin' || platform === 'linux') chmodSync(command, 0o755)
+ }
+diff --git a/apps/desktop/scripts/prepare-runtime.ts b/apps/desktop/scripts/prepare-runtime.ts
+index f5e464d..39dc154 100644
+--- a/apps/desktop/scripts/prepare-runtime.ts
++++ b/apps/desktop/scripts/prepare-runtime.ts
+@@ -33,7 +33,7 @@ async function prepareElectron({ platform, arch }: DesktopTarget, executable: st
+   }).trim()
+ }
+ 
+-function prepareCli(platform: 'darwin' | 'win32', arch: 'arm64' | 'x64'): void {
++function prepareCli(platform: 'darwin' | 'win32' | 'linux', arch: 'arm64' | 'x64'): void {
+   const cli = join(RUNTIME_ROOT, 'cli')
+   prepareDesktopCli(cli, platform)
+   if (platform === 'darwin') {
+@@ -43,7 +43,7 @@ function prepareCli(platform: 'darwin' | 'win32', arch: 'arm64' | 'x64'): void {
+     prepareCommandLink(cli, arch, minimumVersion)
+   }
+   cpSync(join(import.meta.dirname, '..', 'lib', 'command-manager-entry.js'), join(cli, 'command-manager.js'))
+-  cpSync(join(import.meta.dirname, 'command-path.ps1'), join(cli, 'command-path.ps1'))
++  if (platform !== 'linux') cpSync(join(import.meta.dirname, 'command-path.ps1'), join(cli, 'command-path.ps1'))
+ }
+ 
+ async function main(): Promise<void> {
+@@ -73,16 +73,8 @@ async function main(): Promise<void> {
+   // payload through it, and on Linux that is the primary runtime's standalone Node.
+   cpSync(join(import.meta.dirname, 'node-bin'), join(RUNTIME_ROOT, 'bin'), { recursive: true })
+   chmodSync(join(RUNTIME_ROOT, 'bin', 'node'), 0o755)
+-  // The terminal launcher and its helpers are macOS and Windows only: upstream offers the command
+-  // manager there (main.ts gates its menu entry the same way), the shipped `cli/dsh` is a macOS shell
+-  // script that execs the bundle through `../MacOS/`, and `link-entry` is compiled by clang. Linux
+-  // prepares no `runtime/cli`, so a Linux build must not copy the macOS launcher into the payload.
+-  if (resolved.platform !== 'linux') {
+-    // Capture the narrowed target: property narrowing does not survive into the packaging callback.
+-    const platform = resolved.platform
+-    const { arch } = resolved
+-    await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'prepare:cli', async () => { prepareCli(platform, arch) })
+-  }
++  // Prepare the bundled `dsh` launcher and command-management worker across all platforms.
++  await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'prepare:cli', async () => { prepareCli(resolved.platform, resolved.arch) })
+   // The recorded version is the one the payload runs under, which is the primary runtime's standalone
+   // Node where it hosts the payload and Electron's Node mode everywhere else.
+   const hostRuntime = desktopNodeRuntime(resolved.platform, electron, join(RUNTIME_ROOT, 'primary-runtime'))
+diff --git a/apps/desktop/src/command-management.ts b/apps/desktop/src/command-management.ts
+index 34c7848..2bc9476 100644
+--- a/apps/desktop/src/command-management.ts
++++ b/apps/desktop/src/command-management.ts
+@@ -138,22 +138,36 @@ export class DesktopCommandManager {
+   private async worker(operation: string, expected?: string, elevated = false): Promise<CommandState> {
+     const node = join(this.options.resources, 'runtime', 'primary-runtime', 'dependencies', 'node', 'bin', process.platform === 'win32' ? 'node.exe' : 'node')
+     const entry = join(this.options.resources, 'runtime', 'cli', 'command-manager.js')
++    const env = Object.fromEntries(Object.entries(process.env)
++      .filter(([name]) => !/KEY|SECRET|TOKEN|PASSWORD|^NODE_OPTIONS$|^NODE_PATH$/iu.test(name)))
+     let stdout: string
+     try {
+-      if (elevated) {
++      if (elevated && process.platform === 'darwin') {
+         const appleScript = 'on run argv\nset cmd to "/usr/bin/env -i " & quoted form of (item 1 of argv) & " " & quoted form of (item 2 of argv) & " " & quoted form of (item 3 of argv) & " " & quoted form of (item 4 of argv)\ndo shell script cmd with administrator privileges\nend run'
+         stdout = (await promisify(execFile)('/usr/bin/osascript', ['-e', appleScript, node, entry, operation, expected ?? ''],
+           { maxBuffer: 65536 })).stdout
++      } else if (elevated && process.platform === 'linux') {
++        stdout = (await promisify(execFile)('/usr/bin/pkexec', [
++          '/usr/bin/env', '-i', node, entry, operation, ...expected === undefined ? [] : [expected],
++        ], { maxBuffer: 65536, env })).stdout
+       } else {
+-        const env = Object.fromEntries(Object.entries(process.env)
+-          .filter(([name]) => !/KEY|SECRET|TOKEN|PASSWORD|^NODE_OPTIONS$|^NODE_PATH$/iu.test(name)))
+         stdout = (await promisify(execFile)(node, [entry, operation, ...expected === undefined ? [] : [expected]],
+           { timeout: 30000, maxBuffer: 65536, windowsHide: true, env })).stdout
+       }
+     } catch (error) {
+-      if (elevated && object(error) && typeof error.stderr === 'string' && /\(-128\)\s*$/u.test(error.stderr)) {
++      if (elevated && process.platform === 'darwin' && object(error) && typeof error.stderr === 'string' && /\(-128\)\s*$/u.test(error.stderr)) {
+         throw new CommandWorkerError('ECANCELED', 'Command authorization was cancelled.')
+       }
++      if (elevated && process.platform === 'linux' && object(error)) {
++        if (error.code === 126) {
++          throw new CommandWorkerError('ECANCELED', 'Command authorization was cancelled.')
++        }
++        if (error.code === 'ENOENT' || error.code === 127) {
++          const launcher = join(this.options.resources, 'runtime', 'cli', 'bin', 'dsh')
++          throw new CommandWorkerError('EACCES',
++            `Administrator authorization via pkexec is unavailable. You can link it manually: sudo ln -s "${launcher}" /usr/local/bin/dsh`)
++        }
++      }
+       if (object(error) && typeof error.stdout === 'string' && error.stdout.trim().startsWith('{')) stdout = error.stdout
+       else throw new CommandWorkerError('EIO', 'Command-manager process failed.')
+     }
+@@ -161,7 +175,7 @@ export class DesktopCommandManager {
+     if (!object(response) || typeof response.ok !== 'boolean') throw new Error('Invalid command-manager response.')
+     if (!response.ok) {
+       const code = typeof response.code === 'string' ? response.code : 'EIO'
+-      if (!elevated && process.platform === 'darwin' && operation !== 'inspect' && ['EACCES', 'EPERM'].includes(code)) {
++      if (!elevated && (process.platform === 'darwin' || process.platform === 'linux') && operation !== 'inspect' && ['EACCES', 'EPERM'].includes(code)) {
+         return this.worker(operation, expected, true)
+       }
+       throw new CommandWorkerError(code, typeof response.message === 'string' ? response.message : 'Command management failed.')
+@@ -171,7 +185,7 @@ export class DesktopCommandManager {
+ 
+   private async inspect(): Promise<CommandState> {
+     const state = await this.worker('inspect')
+-    if (process.platform !== 'darwin') return state
++    if (process.platform !== 'darwin' && process.platform !== 'linux') return state
+     try {
+       return { ...state, ...await shellCommand() }
+     } catch {
+diff --git a/apps/desktop/src/command-manager-entry.ts b/apps/desktop/src/command-manager-entry.ts
+index edfd61c..19ec58f 100644
+--- a/apps/desktop/src/command-manager-entry.ts
++++ b/apps/desktop/src/command-manager-entry.ts
+@@ -9,12 +9,12 @@ const [operation, expected] = process.argv.slice(2)
+ const fingerprint = expected ?? ''
+ const resources = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
+ // This dedicated worker writes public command ownership metadata, not user secrets.
+-if (process.platform === 'darwin') process.umask(0o022)
++if (process.platform === 'darwin' || process.platform === 'linux') process.umask(0o022)
+ 
+ try {
+   if (!['inspect', 'install', 'remove'].includes(operation ?? '')) throw new CommandInstallationError('EINVAL', 'Invalid command-management operation.')
+   if (operation !== 'inspect' && !/^[a-f0-9]{64}$/u.test(fingerprint)) throw new CommandInstallationError('EINVAL', 'Missing command confirmation.')
+-  if (process.platform === 'darwin') {
++  if (process.platform === 'darwin' || process.platform === 'linux') {
+     const options = { destination: '/usr/local/bin/dsh', launcher: join(resources, 'runtime', 'cli', 'bin', 'dsh'),
+       linkHelper: join(resources, 'runtime', 'cli', 'link-entry') }
+     const state = operation === 'inspect' ? await inspectFileCommand(options)
+diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
+index aa37ac0..31dc93e 100644
+--- a/apps/desktop/src/main.ts
++++ b/apps/desktop/src/main.ts
+@@ -539,7 +539,8 @@ async function main(): Promise<void> {
+   const commandManager = new DesktopCommandManager({
+     resources: process.resourcesPath,
+     isPackaged: app.isPackaged,
+-    isInstalledLocation: () => process.platform !== 'darwin' || app.isInApplicationsFolder(),
++    isInstalledLocation: () => (process.platform !== 'darwin' || app.isInApplicationsFolder())
++      && !(process.platform === 'linux' && process.env.APPIMAGE !== undefined),
+     isInstalling: () => updateState.phase === 'installing',
+     isQuitting,
+     messages: () => currentDesktopLocale().messages,
+@@ -1386,6 +1387,7 @@ async function main(): Promise<void> {
+     { type: 'separator' },
+     { label: currentDesktopLocale().messages.checkUpdatesMenu, click: () => { void openUpdatePrompt(true) } },
+     ...process.platform === 'darwin' || process.platform === 'win32'
++      || (process.platform === 'linux' && process.env.APPIMAGE === undefined)
+       ? [{ label: currentDesktopLocale().messages.cliCommandMenu, click: () => { void commandManager.show() } }] : [],
+     { type: 'separator' },
+     ...development ? [
+diff --git a/apps/desktop/tests/cli-launcher.spec.ts b/apps/desktop/tests/cli-launcher.spec.ts
+index 67e38da..1c0843d 100644
+--- a/apps/desktop/tests/cli-launcher.spec.ts
++++ b/apps/desktop/tests/cli-launcher.spec.ts
+@@ -85,3 +85,61 @@ it.skipIf(process.platform === 'win32')('resolves chained command symlinks witho
+   expect(await run.closed, run.stderr()).toBe(23)
+   expect(JSON.parse(run.stdout())).toMatchObject({ args, cwd: f.root, nodeMode: '1' })
+ })
++
++it.skipIf(process.platform === 'win32')('resolves chained symlinks for the Linux launcher under standalone Node without ELECTRON_RUN_AS_NODE', async () => {
++  const root = realpathSync(mkdtempSync(join(tmpdir(), 'dsh-cli-linux-launcher-')))
++  const children: ChildProcessWithoutNullStreams[] = []
++  const exits: Promise<unknown>[] = []
++  onTestFinished(async () => {
++    for (const child of children) {
++      if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
++    }
++    await Promise.allSettled(exits)
++    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
++  })
++  const application = join(root, 'Application 中文 with spaces')
++  const resources = join(application, 'resources')
++  const cli = join(resources, 'runtime', 'cli')
++  prepareDesktopCli(cli, 'linux')
++  const node = join(resources, 'runtime', 'primary-runtime', 'dependencies', 'node', 'bin', 'node')
++  mkdirSync(dirname(node), { recursive: true })
++  symlinkSync(process.execPath, node)
++  const entry = join(resources, 'app', 'dsh', 'node_modules', '@deepseek-ai', 'dsh-desktop-host', 'lib', 'cli.js')
++  mkdirSync(dirname(entry), { recursive: true })
++  writeFileSync(join(dirname(entry), 'package.json'), '{"type":"module"}\n')
++  writeFileSync(entry, [
++    'const chunks = []',
++    'for await (const chunk of process.stdin) chunks.push(chunk)',
++    "process.stdout.write(JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd(), value: process.env.DSH_CLI_TEST_VALUE, nodeMode: process.env.ELECTRON_RUN_AS_NODE, input: Buffer.concat(chunks).toString('hex') }))",
++    "process.stderr.write('separate stderr\\n')",
++    'process.exitCode = 23',
++    '',
++  ].join('\n'))
++  const link = join(root, 'command-link')
++  const command = join(root, 'dsh')
++  symlinkSync(relative(root, join(cli, 'bin', 'dsh')), link)
++  symlinkSync(link, command)
++  const args = ['plugin', '--profile', 'desktop', 'quote"inside', '中文 🚀', '']
++  const child = spawn(command, args, {
++    cwd: root,
++    env: { ...process.env, DSH_CLI_TEST_VALUE: 'kept', ELECTRON_RUN_AS_NODE: '1' },
++    stdio: 'pipe',
++  })
++  children.push(child)
++  const closed = new Promise<number | null>((resolve, reject) => {
++    child.once('error', reject)
++    child.once('close', resolve)
++  })
++  exits.push(closed)
++  let stdout = ''
++  let stderr = ''
++  child.stdout.setEncoding('utf8').on('data', (text: string) => { stdout += text })
++  child.stderr.setEncoding('utf8').on('data', (text: string) => { stderr += text })
++  const input = Buffer.from([0, 1, 10, 255])
++  child.stdin.end(input)
++  expect(await closed, stderr).toBe(23)
++  expect(JSON.parse(stdout)).toEqual({
++    args, cwd: root, value: 'kept', input: input.toString('hex'),
++  })
++  expect(stderr).toBe('separate stderr\n')
++})
+diff --git a/apps/desktop/tests/command-manager-flow.spec.ts b/apps/desktop/tests/command-manager-flow.spec.ts
+index 0624ccf..9b8ddaf 100644
+--- a/apps/desktop/tests/command-manager-flow.spec.ts
++++ b/apps/desktop/tests/command-manager-flow.spec.ts
+@@ -9,7 +9,12 @@ import type { MessageBoxOptions, MessageBoxReturnValue } from 'electron'
+ import { DesktopCommandManager } from '../src/command-management.ts'
+ import { en, zh, type DesktopMessages } from '../src/locale.ts'
+ 
+-const external = vi.hoisted(() => ({ shell: null as string | null, cancelAuthorization: false, elevations: 0 }))
++const external = vi.hoisted(() => ({
++  shell: null as string | null,
++  cancelAuthorization: false,
++  pkexecFailureCode: undefined as number | string | undefined,
++  elevations: 0,
++}))
+ 
+ vi.mock('node:os', async (importOriginal) => {
+   const actual = await importOriginal<typeof import('node:os')>()
+@@ -21,6 +26,13 @@ vi.mock('node:child_process', async (importOriginal) => {
+   const { promisify } = await import('node:util')
+   const execute = promisify(actual.execFile)
+   const invoke = async (file: string, args: string[], options: ExecFileOptions) => {
++    if (file === '/usr/bin/pkexec') {
++      external.elevations++
++      if (external.pkexecFailureCode !== undefined) {
++        throw Object.assign(new Error('pkexec failed'), { code: external.pkexecFailureCode })
++      }
++      return execute(args[0]!, args.slice(1), options)
++    }
+     if (file !== '/usr/bin/osascript') return execute(file, args, options)
+     external.elevations++
+     // Exercise AppleScript's real stdout/error transport without authorizing an OS mutation.
+@@ -30,7 +42,12 @@ vi.mock('node:child_process', async (importOriginal) => {
+   return { ...actual, execFile: Object.assign(vi.fn(), { [promisify.custom]: invoke }) }
+ })
+ 
+-afterEach(() => { external.shell = null; external.cancelAuthorization = false; external.elevations = 0 })
++afterEach(() => {
++  external.shell = null
++  external.cancelAuthorization = false
++  external.pkexecFailureCode = undefined
++  external.elevations = 0
++})
+ 
+ async function fixture(options: {
+   failure?: string
+@@ -56,7 +73,7 @@ async function fixture(options: {
+     directory: root, launcher: join(root, 'desktop-dsh'),
+     activeCommand: options.managed && !options.shadowed ? join(root, process.platform === 'win32' ? 'dsh.cmd' : 'dsh') : join(root, 'other-dsh'),
+   }
+-  if (process.platform === 'darwin') {
++  if (process.platform === 'darwin' || process.platform === 'linux') {
+     const shell = join(root, 'lookup-shell')
+     await writeFile(shell, '#!/bin/sh\nprintf "\\0DSH_COMMAND\\0"\ncat "$(dirname "$0")/selected-command"\nprintf "\\0"\n', { mode: 0o755 })
+     await writeFile(join(root, 'selected-command'), state.activeCommand + '\n')
+@@ -160,3 +177,35 @@ it('coalesces repeated menu clicks and keeps update preparation waiting for the
+   expect(idle).toBe(true)
+   expect(await f.calls()).toEqual([{ operation: 'inspect' }])
+ })
++
++it.skipIf(process.platform !== 'linux')('keeps a declined worker response through the pkexec transport on Linux', async () => {
++  const f = await fixture({ failure: 'ESTALE', elevate: true })
++  f.show.mockResolvedValue({ response: 0, checkboxChecked: false })
++  await f.manager.show()
++  expect(external.elevations).toBe(1)
++  expect(await f.calls()).toEqual([{ operation: 'inspect' }, { operation: 'install', expected: 'a'.repeat(64) }, { operation: 'install', expected: 'a'.repeat(64) }])
++  expect(f.show.mock.lastCall![0]).toMatchObject({ message: en.cliCommandChanged, technicalDetails: 'worker declined' })
++})
++
++it.skipIf(process.platform !== 'linux')('returns without an error dialog when pkexec authorization is cancelled on Linux', async () => {
++  const f = await fixture({ elevate: true })
++  external.pkexecFailureCode = 126
++  f.show.mockResolvedValue({ response: 0, checkboxChecked: false })
++  await f.manager.show()
++  expect(external.elevations).toBe(1)
++  expect(f.show).toHaveBeenCalledTimes(2)
++  expect(await f.calls()).toEqual([{ operation: 'inspect' }, { operation: 'install', expected: 'a'.repeat(64) }])
++})
++
++it.skipIf(process.platform !== 'linux')('surfaces manual symlink instructions when pkexec has no authentication agent on Linux', async () => {
++  const f = await fixture({ elevate: true })
++  external.pkexecFailureCode = 127
++  f.show.mockResolvedValue({ response: 0, checkboxChecked: false })
++  await f.manager.show()
++  expect(external.elevations).toBe(1)
++  expect(f.show.mock.lastCall![0]).toMatchObject({
++    type: 'error',
++    message: en.cliCommandFailed,
++    technicalDetails: expect.stringMatching(/sudo ln -s .*\/usr\/local\/bin\/dsh/),
++  })
++})
+diff --git a/apps/desktop/tests/main-startup.spec.ts b/apps/desktop/tests/main-startup.spec.ts
+index 0dd6c10..a558d98 100644
+--- a/apps/desktop/tests/main-startup.spec.ts
++++ b/apps/desktop/tests/main-startup.spec.ts
+@@ -899,6 +899,7 @@ describe('desktop main startup', () => {
+     [platform, locale, true] as const, [platform, locale, false] as const,
+   ]))('groups localized DevTools before quit on %s (%s, packaged=%s)', async (platform, locale, packaged) => {
+     vi.stubGlobal('process', { ...process, platform })
++    vi.stubEnv('APPIMAGE', undefined)
+     harness.app.isPackaged = packaged
+     vi.spyOn(harness.app, 'getPreferredSystemLanguages').mockReturnValue([locale])
+     await readyForUpdate()
+@@ -907,7 +908,7 @@ describe('desktop main startup', () => {
+     const visible = menu.filter(item => item.visible !== false)
+     expect(visible.map(item => item.role === 'quit' ? 'quit' : item.label ?? item.type)).toEqual([
+       messages.aboutMenu, 'separator', messages.settingsMenu, 'separator', messages.checkUpdatesMenu,
+-      ...platform === 'linux' ? [] : [messages.cliCommandMenu],
++      messages.cliCommandMenu,
+       'separator', ...packaged ? [] : [messages.reloadPageMenu, messages.restartAppHostMenu],
+       messages.toggleDevToolsMenu, 'separator',
+       ...platform === 'darwin' ? [messages.hideApplication, messages.hideOtherApplications, messages.showAllApplications, 'separator'] : [],
+@@ -1686,6 +1687,7 @@ describe('desktop main startup', () => {
+ 
+   it.each(['darwin', 'linux'] as const)('declares the platform application menus, with the product File, Edit, and Window menus on macOS (%s)', async (platform) => {
+     vi.spyOn(process, 'platform', 'get').mockReturnValue(platform)
++    vi.stubEnv('APPIMAGE', undefined)
+     await import('../src/main.ts')
+     await harness.preparing.promise
+     const describeItem = (item: MenuItemConstructorOptions): string | undefined =>
+@@ -1714,10 +1716,19 @@ describe('desktop main startup', () => {
+     const application = template[0]!.submenu as MenuItemConstructorOptions[]
+     expect(application.filter(item => item.visible !== false).map(describeItem)).toEqual(platform === 'darwin'
+       ? ['about', 'separator', en.settingsMenu, 'separator', en.checkUpdatesMenu, en.cliCommandMenu, 'separator', 'toggleDevTools', 'separator', 'hide', 'hideOthers', 'unhide', 'separator', 'quit']
+-      : ['about', 'separator', en.settingsMenu, 'separator', en.checkUpdatesMenu, 'separator', 'toggleDevTools', 'separator', 'quit'])
++      : ['about', 'separator', en.settingsMenu, 'separator', en.checkUpdatesMenu, en.cliCommandMenu, 'separator', 'toggleDevTools', 'separator', 'quit'])
+     expect(harness.menu.setApplicationMenu).toHaveBeenCalledOnce()
+   })
+ 
++  it('hides Manage dsh Command in the Linux application menu when launched from an AppImage', async () => {
++    vi.stubGlobal('process', { ...process, platform: 'linux' })
++    vi.stubEnv('APPIMAGE', '/tmp/DeepSeek-Harness.AppImage')
++    await import('../src/main.ts')
++    await harness.preparing.promise
++    const labels = applicationMenuItems().filter(item => item.visible !== false).map(item => item.label)
++    expect(labels).not.toContain(en.cliCommandMenu)
++  })
++
+   it.each(['en-US', 'zh-CN'])('localizes macOS application commands without changing the application name (%s)', async (locale) => {
+     vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin')
+     vi.spyOn(harness.app, 'getLocale').mockReturnValue(locale)

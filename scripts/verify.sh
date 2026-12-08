@@ -148,7 +148,7 @@ declare -A PATCH_COVERAGE=(
   [0001]=verify [0002]=verify [0003]=verify [0004]=verify [0005]=verify
   [0006]=verify [0007]=tests  [0008]=verify [0009]=verify [0010]=verify
   [0011]=verify [0012]=verify [0013]=verify [0016]=verify [0017]=verify
-  [0018]=matrix [0019]=matrix
+  [0018]=matrix [0019]=matrix [0020]=verify
 )
 
 echo "== 0. 补丁覆盖登记（防过期）=="
@@ -303,6 +303,47 @@ if [[ -x "$UNPACKED/deepseek-harness" ]]; then
     fi
   else
     bad "resources/tray-linux.png 缺失（Linux 托盘会拿到空图标）"
+  fi
+  # 0020：内置 dsh 启动脚本与命令管理 worker（不附带 Windows PowerShell 脚本），以及经多层带空格软链直呼。
+  cli_bin="$UNPACKED/resources/runtime/cli/bin/dsh"
+  cli_mgr="$UNPACKED/resources/runtime/cli/command-manager.js"
+  if [[ -x "$cli_bin" ]]; then
+    ok "resources/runtime/cli/bin/dsh 存在且可执行"
+    cli_probe="$(mktemp -d '/tmp/dsh cli probe XXXXXX')"
+    ln -s "$cli_bin" "$cli_probe/link-1"
+    ln -s "$cli_probe/link-1" "$cli_probe/dsh"
+    cli_ver="$(env -u ELECTRON_RUN_AS_NODE DSH_HOME="$cli_probe/home" "$cli_probe/dsh" --version 2>/dev/null || true)"
+    rm -rf "$cli_probe"
+    if [[ "$cli_ver" == "$EXPECTED_VERSION" ]]; then
+      ok "多层软链调用 runtime/cli/bin/dsh --version 返回 $cli_ver"
+    else
+      bad "多层软链调用 runtime/cli/bin/dsh --version 失败（期望：$EXPECTED_VERSION，实际：${cli_ver:-空}）"
+    fi
+  else
+    bad "resources/runtime/cli/bin/dsh 缺失或不可执行（0020）"
+  fi
+  if [[ -f "$cli_mgr" ]]; then
+    ok "resources/runtime/cli/command-manager.js 存在"
+    if [[ -x "$PRIMARY_NODE" ]]; then
+      mgr_out="$("$PRIMARY_NODE" "$cli_mgr" inspect 2>/dev/null || true)"
+      if [[ -n "$NODE" ]] && "$NODE" -e '
+        const data = JSON.parse(process.argv[1])
+        process.exit(data.ok === true && data.state?.destination === "/usr/local/bin/dsh" ? 0 : 1)
+      ' "$mgr_out" 2>/dev/null; then
+        ok "command-manager.js inspect 返回合法 JSON 且目标为 /usr/local/bin/dsh"
+      else
+        bad "command-manager.js inspect 输出异常：${mgr_out:-空}"
+      fi
+    else
+      skip "没有 $PRIMARY_NODE，跳过 command-manager.js inspect 断言"
+    fi
+  else
+    bad "resources/runtime/cli/command-manager.js 缺失（0020）"
+  fi
+  if [[ ! -e "$UNPACKED/resources/runtime/cli/command-path.ps1" ]]; then
+    ok "Linux 产物不包含 Windows 的 command-path.ps1"
+  else
+    bad "Linux 产物意外带入了 command-path.ps1"
   fi
 else
   skip "$UNPACKED_NAME 不存在（还没跑 build.sh --dir）"
