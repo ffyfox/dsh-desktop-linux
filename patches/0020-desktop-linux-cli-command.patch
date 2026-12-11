@@ -20,40 +20,28 @@ index 0000000..c1daac4
 +unset ELECTRON_RUN_AS_NODE
 +exec "$resources/runtime/primary-runtime/dependencies/node/bin/node" --expose-internals "$resources/app/dsh/node_modules/@deepseek-ai/dsh-desktop-host/lib/cli.js" "$@"
 diff --git a/apps/desktop/scripts/prepare-cli.ts b/apps/desktop/scripts/prepare-cli.ts
-index d2b9e14..0902ab6 100644
+index ad60996..607e31f 100644
 --- a/apps/desktop/scripts/prepare-cli.ts
 +++ b/apps/desktop/scripts/prepare-cli.ts
-@@ -8,10 +8,11 @@ import { join } from 'node:path'
-  * @param destination - Physical runtime/cli directory prepared for the application.
+@@ -9,9 +9,10 @@ import { join } from 'node:path'
   * @param platform - Target Desktop operating system.
   */
--export function prepareDesktopCli(destination: string, platform: 'darwin' | 'win32'): void {
+ export function prepareDesktopCli(destination: string, platform: 'darwin' | 'win32' | 'linux'): void {
 -  const name = platform === 'win32' ? 'dsh.cmd' : 'dsh'
 -  const command = join(destination, 'bin', name)
-+export function prepareDesktopCli(destination: string, platform: 'darwin' | 'win32' | 'linux'): void {
 +  const sourceName = platform === 'win32' ? 'dsh.cmd' : platform === 'linux' ? 'dsh-linux' : 'dsh'
 +  const targetName = platform === 'win32' ? 'dsh.cmd' : 'dsh'
 +  const command = join(destination, 'bin', targetName)
    mkdirSync(join(destination, 'bin'), { recursive: true })
 -  copyFileSync(join(import.meta.dirname, '..', 'cli', name), command)
--  if (platform === 'darwin') chmodSync(command, 0o755)
 +  copyFileSync(join(import.meta.dirname, '..', 'cli', sourceName), command)
-+  if (platform === 'darwin' || platform === 'linux') chmodSync(command, 0o755)
+   if (platform !== 'win32') chmodSync(command, 0o755)
  }
 diff --git a/apps/desktop/scripts/prepare-runtime.ts b/apps/desktop/scripts/prepare-runtime.ts
-index f5e464d..39dc154 100644
+index 9c0f098..451811a 100644
 --- a/apps/desktop/scripts/prepare-runtime.ts
 +++ b/apps/desktop/scripts/prepare-runtime.ts
-@@ -33,7 +33,7 @@ async function prepareElectron({ platform, arch }: DesktopTarget, executable: st
-   }).trim()
- }
- 
--function prepareCli(platform: 'darwin' | 'win32', arch: 'arm64' | 'x64'): void {
-+function prepareCli(platform: 'darwin' | 'win32' | 'linux', arch: 'arm64' | 'x64'): void {
-   const cli = join(RUNTIME_ROOT, 'cli')
-   prepareDesktopCli(cli, platform)
-   if (platform === 'darwin') {
-@@ -43,7 +43,7 @@ function prepareCli(platform: 'darwin' | 'win32', arch: 'arm64' | 'x64'): void {
+@@ -46,7 +46,7 @@ function prepareCli({ platform, arch }: DesktopTarget): void {
      prepareCommandLink(cli, arch, minimumVersion)
    }
    cpSync(join(import.meta.dirname, '..', 'lib', 'command-manager-entry.js'), join(cli, 'command-manager.js'))
@@ -62,25 +50,6 @@ index f5e464d..39dc154 100644
  }
  
  async function main(): Promise<void> {
-@@ -73,16 +73,8 @@ async function main(): Promise<void> {
-   // payload through it, and on Linux that is the primary runtime's standalone Node.
-   cpSync(join(import.meta.dirname, 'node-bin'), join(RUNTIME_ROOT, 'bin'), { recursive: true })
-   chmodSync(join(RUNTIME_ROOT, 'bin', 'node'), 0o755)
--  // The terminal launcher and its helpers are macOS and Windows only: upstream offers the command
--  // manager there (main.ts gates its menu entry the same way), the shipped `cli/dsh` is a macOS shell
--  // script that execs the bundle through `../MacOS/`, and `link-entry` is compiled by clang. Linux
--  // prepares no `runtime/cli`, so a Linux build must not copy the macOS launcher into the payload.
--  if (resolved.platform !== 'linux') {
--    // Capture the narrowed target: property narrowing does not survive into the packaging callback.
--    const platform = resolved.platform
--    const { arch } = resolved
--    await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'prepare:cli', async () => { prepareCli(platform, arch) })
--  }
-+  // Prepare the bundled `dsh` launcher and command-management worker across all platforms.
-+  await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'prepare:cli', async () => { prepareCli(resolved.platform, resolved.arch) })
-   // The recorded version is the one the payload runs under, which is the primary runtime's standalone
-   // Node where it hosts the payload and Electron's Node mode everywhere else.
-   const hostRuntime = desktopNodeRuntime(resolved.platform, electron, join(RUNTIME_ROOT, 'primary-runtime'))
 diff --git a/apps/desktop/src/command-management.ts b/apps/desktop/src/command-management.ts
 index 34c7848..2bc9476 100644
 --- a/apps/desktop/src/command-management.ts
@@ -164,7 +133,7 @@ index edfd61c..19ec58f 100644
        linkHelper: join(resources, 'runtime', 'cli', 'link-entry') }
      const state = operation === 'inspect' ? await inspectFileCommand(options)
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index aa37ac0..31dc93e 100644
+index b3a4ed5..af0037e 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
 @@ -539,7 +539,8 @@ async function main(): Promise<void> {
@@ -186,13 +155,67 @@ index aa37ac0..31dc93e 100644
      { type: 'separator' },
      ...development ? [
 diff --git a/apps/desktop/tests/cli-launcher.spec.ts b/apps/desktop/tests/cli-launcher.spec.ts
-index 67e38da..1c0843d 100644
+index 0099287..86d5329 100644
 --- a/apps/desktop/tests/cli-launcher.spec.ts
 +++ b/apps/desktop/tests/cli-launcher.spec.ts
-@@ -85,3 +85,61 @@ it.skipIf(process.platform === 'win32')('resolves chained command symlinks witho
+@@ -25,12 +25,19 @@ function fixture() {
+   const resources = join(application, ...platform === 'darwin' ? ['Contents', 'Resources'] : ['resources'])
+   const cli = join(resources, 'runtime', 'cli')
+   prepareDesktopCli(cli, platform)
+-  const executablePath = { darwin: ['Contents', 'MacOS', 'DeepSeek Harness'], linux: ['deepseek-harness'], win32: ['DeepSeek Harness.exe'] }[platform]
+-  const electron = join(application, ...executablePath)
+-  mkdirSync(dirname(electron), { recursive: true })
+-  if (platform === 'win32') copyFileSync(process.execPath, electron)
+-  else symlinkSync(process.execPath, electron)
+-  const entry = join(resources, 'app.asar', 'dsh', 'node_modules', '@deepseek-ai', 'dsh-desktop-host', 'lib', 'cli.js')
++  if (platform === 'linux') {
++    // The Linux launcher reaches the Host through the primary runtime's standalone Node.
++    const node = join(resources, 'runtime', 'primary-runtime', 'dependencies', 'node', 'bin', 'node')
++    mkdirSync(dirname(node), { recursive: true })
++    symlinkSync(process.execPath, node)
++  } else {
++    const executablePath = { darwin: ['Contents', 'MacOS', 'DeepSeek Harness'], win32: ['DeepSeek Harness.exe'] }[platform]
++    const electron = join(application, ...executablePath)
++    mkdirSync(dirname(electron), { recursive: true })
++    if (platform === 'win32') copyFileSync(process.execPath, electron)
++    else symlinkSync(process.execPath, electron)
++  }
++  const entry = join(resources, platform === 'linux' ? 'app' : 'app.asar', 'dsh', 'node_modules', '@deepseek-ai', 'dsh-desktop-host', 'lib', 'cli.js')
+   mkdirSync(dirname(entry), { recursive: true })
+   writeFileSync(join(dirname(entry), 'package.json'), '{"type":"module"}\n')
+   writeFileSync(entry, [
+@@ -61,7 +68,7 @@ function fixture() {
+     child.stderr.setEncoding('utf8').on('data', (text: string) => { stderr += text })
+     return { child, closed, stdout: () => stdout, stderr: () => stderr }
+   }
+-  return { root, command, start }
++  return { root, command, start, platform }
+ }
+ 
+ it('preserves common arguments, cwd, environment, binary input, stderr and exit status', async () => {
+@@ -71,7 +78,11 @@ it('preserves common arguments, cwd, environment, binary input, stderr and exit
+   const input = Buffer.from([0, 1, 10, 255])
+   run.child.stdin.end(input)
    expect(await run.closed, run.stderr()).toBe(23)
-   expect(JSON.parse(run.stdout())).toMatchObject({ args, cwd: f.root, nodeMode: '1' })
+-  expect(JSON.parse(run.stdout())).toEqual({ args, cwd: f.root, value: 'kept', nodeMode: '1', input: input.toString('hex') })
++  expect(JSON.parse(run.stdout())).toEqual({
++    args, cwd: f.root, value: 'kept',
++    ...(f.platform === 'linux' ? {} : { nodeMode: '1' }),
++    input: input.toString('hex'),
++  })
+   expect(run.stderr()).toBe('separate stderr\n')
  })
+ 
+@@ -85,5 +96,66 @@ it.skipIf(process.platform === 'win32')('resolves chained command symlinks witho
+   const run = f.start(args, command)
+   run.child.stdin.end()
+   expect(await run.closed, run.stderr()).toBe(23)
+-  expect(JSON.parse(run.stdout())).toMatchObject({ args, cwd: f.root, nodeMode: '1' })
++  expect(JSON.parse(run.stdout())).toMatchObject({
++    args, cwd: f.root,
++    ...(f.platform === 'linux' ? {} : { nodeMode: '1' }),
++  })
++})
 +
 +it.skipIf(process.platform === 'win32')('resolves chained symlinks for the Linux launcher under standalone Node without ELECTRON_RUN_AS_NODE', async () => {
 +  const root = realpathSync(mkdtempSync(join(tmpdir(), 'dsh-cli-linux-launcher-')))
@@ -250,7 +273,7 @@ index 67e38da..1c0843d 100644
 +    args, cwd: root, value: 'kept', input: input.toString('hex'),
 +  })
 +  expect(stderr).toBe('separate stderr\n')
-+})
+ })
 diff --git a/apps/desktop/tests/command-manager-flow.spec.ts b/apps/desktop/tests/command-manager-flow.spec.ts
 index 0624ccf..9b8ddaf 100644
 --- a/apps/desktop/tests/command-manager-flow.spec.ts
@@ -343,10 +366,10 @@ index 0624ccf..9b8ddaf 100644
 +  })
 +})
 diff --git a/apps/desktop/tests/main-startup.spec.ts b/apps/desktop/tests/main-startup.spec.ts
-index 0dd6c10..a558d98 100644
+index fe84782..dd9d3d9 100644
 --- a/apps/desktop/tests/main-startup.spec.ts
 +++ b/apps/desktop/tests/main-startup.spec.ts
-@@ -899,6 +899,7 @@ describe('desktop main startup', () => {
+@@ -914,6 +914,7 @@ describe('desktop main startup', () => {
      [platform, locale, true] as const, [platform, locale, false] as const,
    ]))('groups localized DevTools before quit on %s (%s, packaged=%s)', async (platform, locale, packaged) => {
      vi.stubGlobal('process', { ...process, platform })
@@ -354,7 +377,7 @@ index 0dd6c10..a558d98 100644
      harness.app.isPackaged = packaged
      vi.spyOn(harness.app, 'getPreferredSystemLanguages').mockReturnValue([locale])
      await readyForUpdate()
-@@ -907,7 +908,7 @@ describe('desktop main startup', () => {
+@@ -922,7 +923,7 @@ describe('desktop main startup', () => {
      const visible = menu.filter(item => item.visible !== false)
      expect(visible.map(item => item.role === 'quit' ? 'quit' : item.label ?? item.type)).toEqual([
        messages.aboutMenu, 'separator', messages.settingsMenu, 'separator', messages.checkUpdatesMenu,
@@ -363,7 +386,7 @@ index 0dd6c10..a558d98 100644
        'separator', ...packaged ? [] : [messages.reloadPageMenu, messages.restartAppHostMenu],
        messages.toggleDevToolsMenu, 'separator',
        ...platform === 'darwin' ? [messages.hideApplication, messages.hideOtherApplications, messages.showAllApplications, 'separator'] : [],
-@@ -1686,6 +1687,7 @@ describe('desktop main startup', () => {
+@@ -1701,6 +1702,7 @@ describe('desktop main startup', () => {
  
    it.each(['darwin', 'linux'] as const)('declares the platform application menus, with the product File, Edit, and Window menus on macOS (%s)', async (platform) => {
      vi.spyOn(process, 'platform', 'get').mockReturnValue(platform)
@@ -371,7 +394,7 @@ index 0dd6c10..a558d98 100644
      await import('../src/main.ts')
      await harness.preparing.promise
      const describeItem = (item: MenuItemConstructorOptions): string | undefined =>
-@@ -1714,10 +1716,19 @@ describe('desktop main startup', () => {
+@@ -1729,10 +1731,19 @@ describe('desktop main startup', () => {
      const application = template[0]!.submenu as MenuItemConstructorOptions[]
      expect(application.filter(item => item.visible !== false).map(describeItem)).toEqual(platform === 'darwin'
        ? ['about', 'separator', en.settingsMenu, 'separator', en.checkUpdatesMenu, en.cliCommandMenu, 'separator', 'toggleDevTools', 'separator', 'hide', 'hideOthers', 'unhide', 'separator', 'quit']
@@ -392,3 +415,17 @@ index 0dd6c10..a558d98 100644
    it.each(['en-US', 'zh-CN'])('localizes macOS application commands without changing the application name (%s)', async (locale) => {
      vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin')
      vi.spyOn(harness.app, 'getLocale').mockReturnValue(locale)
+diff --git a/apps/desktop/tests/runtime-preparation.spec.ts b/apps/desktop/tests/runtime-preparation.spec.ts
+index ec17625..bd8e902 100644
+--- a/apps/desktop/tests/runtime-preparation.spec.ts
++++ b/apps/desktop/tests/runtime-preparation.spec.ts
+@@ -88,7 +88,8 @@ it.each(['mac-arm64', 'mac-x64', 'win-x64', 'linux-x64'] as const)('prepares %s
+   expect(existsSync(join(runtime, 'bin', 'node'))).toBe(true)
+   expect(existsSync(join(runtime, 'cli', 'bin', windows ? 'dsh.cmd' : 'dsh'))).toBe(true)
+   expect(readFileSync(join(runtime, 'cli', 'command-manager.js'), 'utf8')).toBe('command manager fixture')
+-  expect(existsSync(join(runtime, 'cli', 'command-path.ps1'))).toBe(true)
++  // The PowerShell path helper is macOS/Windows only; the Linux launcher ships none.
++  expect(existsSync(join(runtime, 'cli', 'command-path.ps1'))).toBe(target !== 'linux-x64')
+   expect(JSON.parse(readFileSync(join(runtime, 'versions.json'), 'utf8'))).toEqual({
+     schemaVersion: 1, node: '24.18.1', pnpm: '11.7.0',
+   })

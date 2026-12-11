@@ -44,35 +44,23 @@ fi
 source "$ROOT/scripts/select-pnpm.sh"
 
 # DSH_DESKTOP_TARGET_FORMATS 是一次构建的选择器（和 DSH_DESKTOP_TARGET_PLATFORM/ARCH 同类），
-# 不是发布设置，所以它只能从环境传，不能写进 .env.linux。
+# 不是发布设置，所以它只能从环境传。
 MODE="${1:---appimage}"
 case "$MODE" in
-  --dir)      SCRIPT="package:linux:$ARCH:dir"; FORMATS="" ;;
-  --appimage) SCRIPT="package:linux:$ARCH";     FORMATS="AppImage" ;;
-  --deb)      SCRIPT="package:linux:$ARCH";     FORMATS="deb" ;;
-  --rpm)      SCRIPT="package:linux:$ARCH";     FORMATS="rpm" ;;
-  --all)      SCRIPT="package:linux:$ARCH";     FORMATS="AppImage,deb,rpm" ;;
+  --dir)      SCRIPT="package:linux:$ARCH:unsigned:dir"; FORMATS="" ;;
+  --appimage) SCRIPT="package:linux:$ARCH:unsigned";     FORMATS="AppImage" ;;
+  --deb)      SCRIPT="package:linux:$ARCH:unsigned";     FORMATS="deb" ;;
+  --rpm)      SCRIPT="package:linux:$ARCH:unsigned";     FORMATS="rpm" ;;
+  --all)      SCRIPT="package:linux:$ARCH:unsigned";     FORMATS="AppImage,deb,rpm" ;;
   *) echo "未知参数：$MODE" >&2; exit 2 ;;
 esac
 
-# --- Linux 发布设置文件（上游按平台读 dotenv，Linux 用 .env.linux）---
-# APP_ID 必填；MAINTAINER/HOMEPAGE 只有打 deb/rpm 时才要（fpm 的 control 文件缺这两项会拒收）。
-# 强制更新策略通道是 Windows/macOS 专有的：Linux 产物没有更新通道，所以 Linux 版不嵌入策略、
-# 也不轮询。
-ENV_FILE="$UPSTREAM/apps/desktop/.env.linux"
-ENV_EXAMPLE="$ENV_FILE.example"
-if [[ ! -f "$ENV_FILE" ]]; then
-  echo "==> $ENV_FILE 不存在，从 .env.linux.example 生成"
-  cp "$ENV_EXAMPLE" "$ENV_FILE"
-else
-  # .env.linux 是 git-ignored 的本机文件，模板后来新增的键不会自动出现。
-  missing="$(comm -23 <(grep -oE '^[A-Za-z_][A-Za-z0-9_]*' "$ENV_EXAMPLE" | sort -u) \
-                      <(grep -oE '^[A-Za-z_][A-Za-z0-9_]*' "$ENV_FILE" | sort -u) | tr '\n' ' ')"
-  if [[ -n "${missing// /}" ]]; then
-    echo "==> 提示：$ENV_FILE 里没有模板中的设置：$missing" >&2
-    echo "    对照 $ENV_EXAMPLE 补上（打 deb/rpm 需要 MAINTAINER 与 HOMEPAGE）" >&2
-  fi
-fi
+# --- Linux 包元数据（只有 deb/rpm 的 control 文件需要）---
+# 上游 0.3.0 的 --unsigned 路径不读 .env.linux（localUnsignedPackageEnvironment 直接给出
+# APP_ID=com.deepseek.harness），所以 MAINTAINER/HOMEPAGE 只能从环境传。默认值是本项目的
+# 打包者；需要时用同名环境变量覆盖。
+export DSH_DESKTOP_LINUX_MAINTAINER="${DSH_DESKTOP_LINUX_MAINTAINER:-ffyfox <299493445+ffyfox@users.noreply.github.com>}"
+export DSH_DESKTOP_LINUX_HOMEPAGE="${DSH_DESKTOP_LINUX_HOMEPAGE:-https://github.com/deepseek-ai/deepseek-harness}"
 
 echo "==> DSH_HOME=$DSH_HOME"
 echo "==> 构建目标：$TARGET（$(uname -m)）"

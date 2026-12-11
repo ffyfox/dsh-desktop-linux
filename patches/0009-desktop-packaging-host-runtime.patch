@@ -1,5 +1,5 @@
 diff --git a/apps/desktop/scripts/dev.ts b/apps/desktop/scripts/dev.ts
-index 78af293..9a61e18 100644
+index 5af0a3b..61e46a6 100644
 --- a/apps/desktop/scripts/dev.ts
 +++ b/apps/desktop/scripts/dev.ts
 @@ -8,6 +8,7 @@ import { parseArgs } from 'node:util'
@@ -10,7 +10,7 @@ index 78af293..9a61e18 100644
  import { prepareDevelopmentProject } from './development-project.ts'
  import { prepareDevelopmentApp } from './development-app.ts'
  import { prepareDevelopmentState } from './development-state.ts'
-@@ -124,12 +125,17 @@ async function main(): Promise<void> {
+@@ -119,12 +120,17 @@ async function main(): Promise<void> {
    }
    const version = packageVersion(join(APP_ROOT, 'package.json'), 'desktop package')
    const pnpmVersion = packageVersion(join(APP_ROOT, 'node_modules', 'pnpm', 'package.json'), 'pnpm package')
@@ -30,7 +30,7 @@ index 78af293..9a61e18 100644
      pnpmVersion,
    }
    prepareDevelopmentProject({
-@@ -140,7 +146,6 @@ async function main(): Promise<void> {
+@@ -135,7 +141,6 @@ async function main(): Promise<void> {
      release,
      target: resolveDesktopBuildTarget(),
    })
@@ -53,18 +53,18 @@ index a15e378..4dde1a7 100644
          } else {
            await signWindowsPrimaryRuntime(join(paths.runtime, 'primary-runtime'), { ...options, smoke: smokePrimaryRuntime })
 diff --git a/apps/desktop/scripts/smoke-packaged-runtime.ts b/apps/desktop/scripts/smoke-packaged-runtime.ts
-index 6c3c12c..6cd8184 100644
+index 53c7a27..ea53abc 100644
 --- a/apps/desktop/scripts/smoke-packaged-runtime.ts
 +++ b/apps/desktop/scripts/smoke-packaged-runtime.ts
 @@ -2,6 +2,7 @@
- import { join } from 'node:path'
+ import { dirname, join } from 'node:path'
  import { parseArgs } from 'node:util'
- import { desktopArtifactOutput, resolveDesktopBuildTarget, resolveDesktopTargetBuildPaths } from './desktop-build-paths.mjs'
+ import { desktopArtifactOutput, resolveDesktopBuildTarget, resolveDesktopTargetBuildPaths, unpackedDesktopPaths } from './desktop-build-paths.mjs'
 +import { desktopNodeRuntime } from '../src/node-environment.ts'
  import { readDesktopRuntime, verifyDesktopRuntime } from '../src/runtime-tree.ts'
  import { verifyWindowsCode } from './windows-runtime-signature.mjs'
  import { smokePreparedRuntime } from './smoke-prepared-runtime.ts'
-@@ -10,13 +11,25 @@ import { resolveDesktopPackageTarget } from './package-target.ts'
+@@ -10,10 +11,17 @@ import { resolveDesktopPackageTarget } from './package-target.ts'
  const paths = resolveDesktopTargetBuildPaths()
  const { values } = parseArgs({ options: { unsigned: { type: 'boolean', default: false }, 'skip-notarization': { type: 'boolean', default: false } }, allowPositionals: false })
  const target = resolveDesktopBuildTarget()
@@ -73,21 +73,11 @@ index 6c3c12c..6cd8184 100644
 +const windows = packaged.platform === 'win32'
 +const linux = packaged.platform === 'linux'
  const artifacts = desktopArtifactOutput(paths, { unsigned: values.unsigned, skipNotarization: values['skip-notarization'] }).directory
- const application = windows ? join(artifacts, 'win-unpacked')
-+  // electron-builder treats x64 as the default architecture, so only non-x64 targets carry an
-+  // architecture segment in the unpacked directory name.
-+  : linux ? join(artifacts, packaged.arch === 'x64' ? 'linux-unpacked' : `linux-${packaged.arch}-unpacked`)
-   : join(artifacts, target === 'mac-arm64' ? 'mac-arm64' : 'mac', 'DeepSeek Harness.app', 'Contents')
--const resources = join(application, windows ? 'resources' : 'Resources')
--const executable = windows ? join(application, 'DeepSeek Harness.exe') : join(application, 'MacOS', 'DeepSeek Harness')
+ const { executable, resources } = unpackedDesktopPaths(artifacts, target)
 -const descriptor = await verifyDesktopRuntime(paths.dsh, readDesktopRuntime(paths.dsh).release.version,
 -  resolveDesktopPackageTarget(target))
-+const resources = join(application, windows || linux ? 'resources' : 'Resources')
-+const executable = windows ? join(application, 'DeepSeek Harness.exe')
-+  : linux ? join(application, 'deepseek-harness')
-+  : join(application, 'MacOS', 'DeepSeek Harness')
 +const descriptor = await verifyDesktopRuntime(paths.dsh, readDesktopRuntime(paths.dsh).release.version, packaged)
- if (windows && !values.unsigned) await verifyWindowsCode(application)
+ if (windows && !values.unsigned) await verifyWindowsCode(dirname(executable))
 -await smokePreparedRuntime(join(resources, 'app.asar', 'dsh'), executable, join(resources, 'runtime'), descriptor)
 +// Linux ships an unpacked tree because a standalone Node cannot read ASAR, so its integrity check
 +// reads the packaged bytes instead of archive records.
@@ -186,15 +176,9 @@ index 175aa3e..22f3b30 100644
        { cwd: home, env: { ...hostEnvironment, ELECTRON_RUN_AS_NODE: '1' }, timeout: 120_000, windowsHide: true })
      await runCli(['add', `file:${installedPlugin}`, '--offline', '--ignore-scripts'])
 diff --git a/apps/desktop/tests/fixtures/pnpm-smoke.mjs b/apps/desktop/tests/fixtures/pnpm-smoke.mjs
-index 5d16769..26a671b 100644
+index d1ee48d..0710d65 100644
 --- a/apps/desktop/tests/fixtures/pnpm-smoke.mjs
 +++ b/apps/desktop/tests/fixtures/pnpm-smoke.mjs
-@@ -1,4 +1,4 @@
--/** Install and use a local dependency with the packaged pnpm and Electron Node launcher. */
-+/** Install and use a local dependency with the packaged pnpm and shipped Node launcher. */
- 
- import assert from 'node:assert/strict'
- import { execFileSync } from 'node:child_process'
 @@ -13,7 +13,8 @@ import { delimiter, join } from 'node:path'
   * @returns {Promise<void>} Resolves after execution and removal of the private installation.
   */
@@ -205,17 +189,16 @@ index 5d16769..26a671b 100644
    assert.equal(existsSync(join(resourcesRuntime, 'pnpm')), false, 'Desktop must ship only primary-runtime pnpm')
    const primary = join(resourcesRuntime, 'primary-runtime')
    const pnpm = join(primary, 'dependencies', 'pnpm', 'bin', 'pnpm.mjs')
-@@ -36,7 +37,8 @@ export async function checkPnpm(resourcesRuntime) {
+@@ -36,7 +37,7 @@ export async function checkPnpm(resourcesRuntime) {
  const assert = require('node:assert/strict')
  assert.equal(require('desktop-pnpm-smoke-dependency').answer, 42)
  assert.equal(process.execPath, ${JSON.stringify(process.execPath)})
--assert.ok(process.versions.electron)
-+// The shipped runtime reaches Node through Electron everywhere but Linux, which ships a standalone one.
-+assert.equal(process.versions.electron !== undefined, process.platform !== 'linux')
+-assert.equal(process.versions.electron, ${JSON.stringify(process.versions.electron)})
++assert.equal(process.versions.electron !== undefined, ${JSON.stringify(process.platform !== 'linux')})
  assert.ok(process.execArgv.includes('--expose-internals'))
  assert.equal(typeof require('internal/modules/esm/loader').getOrInitializeCascadedLoader, 'function')
  console.log('desktop-node-script-ok')
-@@ -46,7 +48,8 @@ console.log('desktop-node-script-ok')
+@@ -46,7 +47,8 @@ console.log('desktop-node-script-ok')
      const run = args => execFileSync(process.execPath, ['--expose-internals', pnpm, ...args], {
        cwd: scratch, encoding: 'utf8', timeout: 45_000, windowsHide: true,
        env: { ...environment, pnpm_config_verify_deps_before_run: 'false',
@@ -225,7 +208,7 @@ index 5d16769..26a671b 100644
          PATH: `${join(resourcesRuntime, 'bin')}${delimiter}${systemBin}`,
          HOME: scratch, USERPROFILE: scratch, TMP: scratch, TEMP: scratch, TMPDIR: scratch,
          XDG_CONFIG_HOME: scratch, XDG_CACHE_HOME: scratch, XDG_STATE_HOME: scratch,
-@@ -65,5 +68,5 @@ console.log('desktop-node-script-ok')
+@@ -65,5 +67,5 @@ console.log('desktop-node-script-ok')
  if (import.meta.main) {
    assert.ok(process.argv[2], 'Pass the packaged runtime directory')
    await checkPnpm(process.argv[2])
@@ -233,7 +216,7 @@ index 5d16769..26a671b 100644
 +  console.log('desktop pnpm: offline installation and shipped Node package script passed')
  }
 diff --git a/apps/desktop/tests/fixtures/runtime-payload-smoke.mjs b/apps/desktop/tests/fixtures/runtime-payload-smoke.mjs
-index 3cda38c..2aec241 100644
+index a8d9df1..ea8b6a0 100644
 --- a/apps/desktop/tests/fixtures/runtime-payload-smoke.mjs
 +++ b/apps/desktop/tests/fixtures/runtime-payload-smoke.mjs
 @@ -1,4 +1,4 @@

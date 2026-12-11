@@ -7,9 +7,9 @@ Ports the **packaging pipeline** of the official
 (the Electron application in `apps/desktop`) to Linux, producing
 AppImage / deb / rpm / Arch packages.
 
-Upstream does not support Linux today; this project fills that gap: it teaches
-the official packaging pipeline about `linux-x64` and `linux-arm64` and emits
-installable artifacts.
+Upstream currently ships x64 AppImage packaging; this project adds
+deb / rpm / Arch, arm64, and the Linux desktop experience (tray, frameless mode,
+glass mode, and the CLI command menu).
 
 <p align="center">
   <img src="docs/screenshot.png" alt="The DeepSeek Harness desktop interface in normal mode (KDE)"><br>
@@ -104,7 +104,7 @@ pnpm --dir upstream install --frozen-lockfile # install upstream workspace depen
 
 Artifacts land in `upstream/apps/desktop/.desktop-build/targets/linux-x64/unsigned-artifacts/` (on arm64: `targets/linux-arm64/…`; `build.sh` picks the target from `uname -m`, and cross-building is not supported).
 
-The deb / rpm `Maintainer` and `Homepage` come from `upstream/apps/desktop/.env.linux` (generated automatically from `.env.linux.example` on the first `build.sh` run; only that file is read, and same-named environment variables are ignored).
+The deb / rpm `Maintainer` and `Homepage` come from `DSH_DESKTOP_LINUX_MAINTAINER` / `DSH_DESKTOP_LINUX_HOMEPAGE` exported by `build.sh` (defaults in the script; override with the same-named environment variables). Upstream 0.3.0's `--unsigned` path no longer reads `.env.linux`.
 
 ### Hard requirements
 

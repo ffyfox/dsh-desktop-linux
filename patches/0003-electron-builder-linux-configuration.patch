@@ -1,8 +1,8 @@
 diff --git a/apps/desktop/electron-builder.config.d.mts b/apps/desktop/electron-builder.config.d.mts
-index a19b1e6..0cfbdd3 100644
+index e90fafe..a57d536 100644
 --- a/apps/desktop/electron-builder.config.d.mts
 +++ b/apps/desktop/electron-builder.config.d.mts
-@@ -46,6 +46,19 @@ export interface DesktopElectronBuilderConfig {
+@@ -38,6 +38,19 @@ export interface DesktopElectronBuilderConfig {
        readonly signingHashAlgorithms: readonly string[]
      }
    }
@@ -23,35 +23,27 @@ index a19b1e6..0cfbdd3 100644
      readonly uninstallDisplayName: '${productName}'
      readonly include: string
 diff --git a/apps/desktop/scripts/electron-builder-config.mjs b/apps/desktop/scripts/electron-builder-config.mjs
-index 3d82010..01a6fbf 100644
+index 8061e54..61b9c71 100644
 --- a/apps/desktop/scripts/electron-builder-config.mjs
 +++ b/apps/desktop/scripts/electron-builder-config.mjs
-@@ -27,7 +27,8 @@ import {
- } from '@deepseek-ai/dsh-desktop-publisher/desktop-auto-update-environment.mjs'
+@@ -28,6 +28,7 @@ import {
  import { resolveDesktopBuildCommit } from './desktop-build-commit.mjs'
  import { resolveDesktopBuildVersion } from './desktop-build-version.mjs'
--import { resolveDesktopPolicyEnvironment } from './desktop-policy-environment.mjs'
-+import { desktopPlatformEmbedsPolicy, resolveDesktopPolicyEnvironment } from './desktop-policy-environment.mjs'
+ import { resolveDesktopPolicyEnvironment } from './desktop-policy-environment.mjs'
 +import { resolveDesktopLinuxFormats, resolveDesktopLinuxPackageMetadata } from './desktop-linux-packages.mjs'
  import { desktopArtifactOutput, desktopTargetBuildPaths, resolveDesktopBuildTarget } from './desktop-build-paths.mjs'
  import { installWindowsDirectoryInstaller } from './windows-directory-installer.mjs'
  import { preserveWindowsRuntimeSignature, signWindowsCode } from './windows-runtime-signature.mjs'
-@@ -68,7 +69,13 @@ export function createElectronBuilderConfig(
-   if (skipNotarization && (unsigned || resolvedPlatform !== 'darwin')) throw new Error('Skipping notarization requires a signed macOS build')
+@@ -69,6 +70,8 @@ export function createElectronBuilderConfig(
    const packagesMacOS = targetPlatform === 'darwin' || (targetPlatform === undefined && hostPlatform === 'darwin')
    const packagesWindows = resolvedPlatform === 'win32'
--  const policy = packagesMacOS && unsigned ? undefined : resolveDesktopPolicyEnvironment(env)
-+  // Linux carries no policy identity at all, and upstream suppresses the policy for local unsigned
-+  // macOS builds; every remaining target embeds and polls it.
-+  const policy = desktopPlatformEmbedsPolicy(resolvedPlatform) && !(packagesMacOS && unsigned)
-+    ? resolveDesktopPolicyEnvironment(env)
-+    : undefined
+   const policy = !packagesWindows && unsigned ? undefined : resolveDesktopPolicyEnvironment(env)
 +  const linuxFormats = resolvedPlatform === 'linux' ? resolveDesktopLinuxFormats(env) : undefined
 +  const linuxPackages = linuxFormats === undefined ? undefined : resolveDesktopLinuxPackageMetadata(env, linuxFormats)
    if (resolvedPlatform === 'win32') installWindowsDirectoryInstaller()
    const macOSSigning = packagesMacOS && !unsigned ? resolveMacOSSigningEnvironment(env) : undefined
    if (packagesMacOS && !unsigned && !skipNotarization) resolveMacOSNotarizationEnvironment(env)
-@@ -119,6 +126,10 @@ export function createElectronBuilderConfig(
+@@ -122,6 +125,10 @@ export function createElectronBuilderConfig(
        dshDesktopAppId: appId,
        dshDesktopUpdateChannel: update?.channel ?? resolveDesktopUpdateChannel(env),
        ...(policy === undefined ? {} : { dshMandatoryUpdatePolicy: policy }),
@@ -62,22 +54,22 @@ index 3d82010..01a6fbf 100644
        ...buildVersion === productVersion ? {} : { version: buildVersion },
        ...packaged === undefined ? {} : { dshBuildCommit: packaged.commit, dshBuildDirty: packaged.dirty },
      },
-@@ -128,7 +139,10 @@ export function createElectronBuilderConfig(
+@@ -131,7 +138,7 @@ export function createElectronBuilderConfig(
      // Unsigned builds carry their own suffix so a shared file can never pass for a release artifact.
      artifactName: `deepseek-harness-\${version}-\${os}-\${arch}${output.suffix}.\${ext}`,
      directories: { output: output.directory },
 -    asar: true,
-+    // A standalone Node cannot read inside an ASAR archive, and Linux hosts the payload in the primary
-+    // runtime's Node rather than Electron's. An unpacked tree keeps every file the Host and its plugin
-+    // subprocesses load readable outside Electron.
 +    asar: resolvedPlatform !== 'linux',
      electronDist: buildPaths.electron,
      electronFuses: { runAsNode: true },
      beforeBuild: async () => {
-@@ -262,8 +276,47 @@ export function createElectronBuilderConfig(
-       target: ['nsis'],
-     },
+@@ -267,11 +274,47 @@ export function createElectronBuilderConfig(
+     // The static AppImage runtime avoids libfuse2. Recheck first launch as a regular user after upgrades.
+     ...(resolvedPlatform === 'linux' ? { toolsets: { appimage: '1.0.3' } } : {}),
      linux: {
+-      executableName: 'deepseek-harness',
+-      executableArgs: [],
+-      icon: fileURLToPath(new URL('../resources/icon-windows.png', import.meta.url)),
 +      // Linux shares macOS's artwork. The SVG rather than the PNG: a single PNG file is installed
 +      // as-is at its own pixel size, which put the icon at hicolor/1024x1024/apps — a directory
 +      // several distributions' hicolor index.theme does not declare, leaving it unresolvable. SVG
@@ -124,10 +116,19 @@ index 3d82010..01a6fbf 100644
      nsis: {
        uninstallDisplayName: '${productName}',
 diff --git a/apps/desktop/tests/installer-packaging.spec.ts b/apps/desktop/tests/installer-packaging.spec.ts
-index 1e438de..6ca1e1d 100644
+index a0288fc..ed81caf 100644
 --- a/apps/desktop/tests/installer-packaging.spec.ts
 +++ b/apps/desktop/tests/installer-packaging.spec.ts
-@@ -102,6 +102,32 @@ describe('installer preparation preserves application dependencies', () => {
+@@ -23,7 +23,7 @@ describe('installer preparation preserves application dependencies', () => {
+   it('stages a local Linux AppImage with a named executable and no publish provider', async () => {
+     const { createElectronBuilderConfig } = await import('../scripts/electron-builder-config.mjs')
+     const config = createElectronBuilderConfig({ DSH_DESKTOP_APP_ID: 'com.deepseek.harness', DSH_DESKTOP_UNSIGNED: '1' }, 'linux', 'x64')
+-    expect(config).toMatchObject({ toolsets: { appimage: '1.0.3' }, linux: { target: ['AppImage'], executableName: 'deepseek-harness', executableArgs: [] }, publish: null })
++    expect(config).toMatchObject({ toolsets: { appimage: '1.0.3' }, linux: { target: ['AppImage'], executableName: 'deepseek-harness' }, appImage: { executableArgs: [] }, publish: null })
+     expect(config.files).toContainEqual(expect.objectContaining({ to: 'dsh' }))
+     expect(config.files).toContainEqual(expect.objectContaining({ to: 'dsh/node_modules' }))
+     expect(config.extraResources).not.toContainEqual(expect.objectContaining({ to: 'dsh' }))
+@@ -142,6 +142,32 @@ describe('installer preparation preserves application dependencies', () => {
      expect(config.artifactName).toBe('deepseek-harness-${version}-${os}-${arch}-unsigned.${ext}')
    })
  

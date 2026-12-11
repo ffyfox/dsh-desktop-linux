@@ -60,6 +60,6 @@ cat <<EOF
   cd "$OUT"
   makepkg -C -s --nocheck             # -C：构建前先清 \$srcdir
 
-注意：本包只出未打包目录（package:linux:x64:dir），不打 AppImage/deb/rpm，
+注意：本包只出未打包目录（package:linux:x64:unsigned:dir），不打 AppImage/deb/rpm，
 所以不需要 DSH_DESKTOP_LINUX_MAINTAINER / _HOMEPAGE。
 EOF

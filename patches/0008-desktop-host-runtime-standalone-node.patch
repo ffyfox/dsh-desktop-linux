@@ -160,7 +160,7 @@ index 3eac240..807ec4b 100644
      })
      this.child = child
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index 8453e33..69a8995 100644
+index ede9ee2..d111c9d 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
 @@ -66,6 +66,7 @@ import { readDesktopSettings } from './settings.ts'
@@ -199,7 +199,7 @@ index 8453e33..69a8995 100644
  
  function developmentPrimaryRuntime(): string {
 @@ -546,7 +548,8 @@ async function main(): Promise<void> {
-     () => locale.id === 'zh-CN' ? 'zh_CN' : 'en_US', process.platform === 'win32' ? 'win32' : 'darwin',
+     () => locale.id === 'zh-CN' ? 'zh_CN' : 'en_US', process.platform === 'win32' || process.platform === 'linux' ? process.platform : 'darwin',
      owner => isMandatory() || updateOverlays.input(owner).blocked)
    const backend = new DesktopBackendController((onFailure) => {
 -    const host = new DesktopHostProcess(resources.node, resources.dsh, activeProject, {
@@ -390,10 +390,45 @@ index 8bd4db0..c1776b5 100644
    await expect(host.start()).rejects.toThrow('invalid IPC event')
    expect(changed.mock.calls).toEqual([[null]])
 diff --git a/apps/desktop/tests/main-startup.spec.ts b/apps/desktop/tests/main-startup.spec.ts
-index 07b7a1b..e7ea008 100644
+index 33667a8..aad7aba 100644
 --- a/apps/desktop/tests/main-startup.spec.ts
 +++ b/apps/desktop/tests/main-startup.spec.ts
-@@ -541,7 +541,10 @@ describe('desktop main startup', () => {
+@@ -1,5 +1,6 @@
+ import { parsePluginOperationRecord } from '@deepseek-ai/dsh-plugin-manager/diagnostic'
+ import type { DesktopHostProcessOptions } from '../src/host-process.ts'
++import type { DesktopNodeRuntime } from '../src/node-environment.ts'
+ import type { AccountView } from '@deepseek-ai/dsh-deepseek-account/types'
+ import { WINDOWS_TITLEBAR_HEIGHT } from '../src/windows-layout.ts'
+ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
+@@ -182,7 +183,7 @@ const harness = await vi.hoisted(async () => {
+       return this.exited.promise
+     })
+     constructor(
+-      readonly node: string, readonly runtime: string, readonly profile: string,
++      readonly node: DesktopNodeRuntime, readonly runtime: string, readonly profile: string,
+       readonly options: DesktopHostProcessOptions = {},
+     ) { hosts.push(this) }
+   }
+@@ -537,12 +538,16 @@ afterEach(async () => {
+ })
+ 
+ describe('desktop main startup', () => {
+-  it('starts the packaged Linux Host with Electron Node mode and the archived dsh directory', async () => {
++  it('starts the packaged Linux Host on the standalone Node runtime and the archived dsh directory', async () => {
+     vi.stubGlobal('process', { ...process, platform: 'linux' })
+     harness.app.isPackaged = true
+     await readyForUpdate()
+     expect(harness.hosts[0]).toMatchObject({
+-      node: process.execPath,
++      node: {
++        executable: join('desktop-test-resources', 'runtime', 'primary-runtime', 'dependencies', 'node', 'bin', 'node'),
++        electron: false,
++        resourcesPath: 'desktop-test-resources',
++      },
+       runtime: join('desktop-test-app', 'dsh'),
+     })
+   })
+@@ -551,7 +556,10 @@ describe('desktop main startup', () => {
      harness.app.isPackaged = packaged
      await readyForUpdate()
      const host = harness.hosts[0]!
@@ -405,7 +440,7 @@ index 07b7a1b..e7ea008 100644
      expect(host.options.primaryRuntime).toBe(packaged
        ? join('desktop-test-resources', 'runtime', 'primary-runtime') : 'test-primary-runtime')
      expect(host.options.packageManager).toMatchObject({
-@@ -3163,7 +3166,7 @@ describe('desktop main startup', () => {
+@@ -3173,7 +3181,7 @@ describe('desktop main startup', () => {
      await Promise.all([retry, secondRetry, harness.navigated.promise])
      expect(harness.applyRelease).toHaveBeenCalledTimes(1)
      expect(harness.hosts[0]).toMatchObject({
@@ -414,7 +449,7 @@ index 07b7a1b..e7ea008 100644
        runtime: join(harness.app.getAppPath(), 'dsh'),
        options: {
          primaryRuntime: join('desktop-test-resources', 'runtime', 'primary-runtime'),
-@@ -3190,7 +3193,7 @@ describe('desktop main startup', () => {
+@@ -3200,7 +3208,7 @@ describe('desktop main startup', () => {
      await harness.hostStarted.promise
      const project = join(harness.app.getAppPath(), '.desktop-build', 'development', 'project')
      expect(harness.hosts[0]).toMatchObject({

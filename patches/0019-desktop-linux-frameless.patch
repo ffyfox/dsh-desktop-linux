@@ -15,7 +15,7 @@ index 0000000..cb18b79
 +  return process.platform === 'linux' && process.env.DSH_DESKTOP_FRAMELESS === '1'
 +}
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index 2996239..aa37ac0 100644
+index 1e0938e..b3a4ed5 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
 @@ -39,7 +39,9 @@ import { DesktopBackendController } from './backend-controller.ts'
@@ -440,10 +440,10 @@ index 0000000..033f02d
 +  })
 +})
 diff --git a/apps/desktop/tests/main-startup.spec.ts b/apps/desktop/tests/main-startup.spec.ts
-index 52f1a91..0dd6c10 100644
+index 2b36550..fe84782 100644
 --- a/apps/desktop/tests/main-startup.spec.ts
 +++ b/apps/desktop/tests/main-startup.spec.ts
-@@ -3,6 +3,7 @@ import type { DesktopHostProcessOptions } from '../src/host-process.ts'
+@@ -4,6 +4,7 @@ import type { DesktopNodeRuntime } from '../src/node-environment.ts'
  import type { AccountView } from '@deepseek-ai/dsh-deepseek-account/types'
  import { WINDOWS_TITLEBAR_HEIGHT } from '../src/windows-layout.ts'
  import { GLASS_ARGUMENT } from '../src/glass-mode.ts'
@@ -451,7 +451,7 @@ index 52f1a91..0dd6c10 100644
  import { glassDocument } from '../src/glass-document.ts'
  import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
  import type { IpcMainInvokeEvent } from 'electron'
-@@ -1391,6 +1392,120 @@ describe('desktop main startup', () => {
+@@ -1406,6 +1407,120 @@ describe('desktop main startup', () => {
      expect(window.options).not.toHaveProperty('webPreferences.additionalArguments')
    })
  
@@ -943,7 +943,7 @@ index 3a290c1..72cb64e 100644
 +  })
  })
 diff --git a/tsconfig.client.json b/tsconfig.client.json
-index a177af1..8a24cc9 100644
+index ab45bb4..3b5a7d2 100644
 --- a/tsconfig.client.json
 +++ b/tsconfig.client.json
 @@ -21,6 +21,7 @@
