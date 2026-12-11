@@ -149,7 +149,7 @@ index 0000000..97512e7
 +  return tint > 100 ? null : tint
 +}
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index 7d0a8d6..2996239 100644
+index 36f2c6d..1e0938e 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
 @@ -38,6 +38,8 @@ import { installMicrophonePermissions } from './microphone-permissions.ts'
@@ -361,11 +361,11 @@ index 0000000..cd8d2df
 +  })
 +})
 diff --git a/apps/desktop/tests/main-startup.spec.ts b/apps/desktop/tests/main-startup.spec.ts
-index f4270e4..52f1a91 100644
+index bc2fafd..2b36550 100644
 --- a/apps/desktop/tests/main-startup.spec.ts
 +++ b/apps/desktop/tests/main-startup.spec.ts
-@@ -2,6 +2,8 @@ import { parsePluginOperationRecord } from '@deepseek-ai/dsh-plugin-manager/diag
- import type { DesktopHostProcessOptions } from '../src/host-process.ts'
+@@ -3,6 +3,8 @@ import type { DesktopHostProcessOptions } from '../src/host-process.ts'
+ import type { DesktopNodeRuntime } from '../src/node-environment.ts'
  import type { AccountView } from '@deepseek-ai/dsh-deepseek-account/types'
  import { WINDOWS_TITLEBAR_HEIGHT } from '../src/windows-layout.ts'
 +import { GLASS_ARGUMENT } from '../src/glass-mode.ts'
@@ -373,7 +373,7 @@ index f4270e4..52f1a91 100644
  import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
  import type { IpcMainInvokeEvent } from 'electron'
  import { join } from 'node:path'
-@@ -145,7 +147,8 @@ const harness = await vi.hoisted(async () => {
+@@ -146,7 +148,8 @@ const harness = await vi.hoisted(async () => {
      }
      static getAllWindows() { return windows.filter(window => !window.destroyed) }
      setMenu() {}
@@ -383,7 +383,7 @@ index f4270e4..52f1a91 100644
      getContentBounds() { return { x: 0, y: 0, width: 900, height: 650 } }
      setBounds() {}
      setTitle = vi.fn()
-@@ -1318,6 +1321,76 @@ describe('desktop main startup', () => {
+@@ -1333,6 +1336,76 @@ describe('desktop main startup', () => {
      expect(harness.nativeTheme.themeSource).toBe('dark')
    })
  
@@ -556,10 +556,10 @@ index 31d5591..6be9ead 100644
     over its own box (ui-web base.css holds the one rule; the ui-theme app-region
     gate lists the rows). The ordering rule that replaces the old "band first"
 diff --git a/packages/client/ui-layout/src/client/AppFrame.tsx b/packages/client/ui-layout/src/client/AppFrame.tsx
-index f4af01d..c2f84a4 100644
+index 1886bcc..df7812f 100644
 --- a/packages/client/ui-layout/src/client/AppFrame.tsx
 +++ b/packages/client/ui-layout/src/client/AppFrame.tsx
-@@ -197,10 +197,15 @@ export function AppFrame({
+@@ -203,10 +203,15 @@ export function AppFrame({
      ? 0
      : layoutInfo.sidebar === 0 ? SIDEBAR_DEFAULT : layoutInfo.sidebar
    const rightbarPreference = layoutInfo.rightbar ?? viewport * RIGHTBAR_DEFAULT_RATIO
@@ -578,7 +578,7 @@ index f4af01d..c2f84a4 100644
    // Opening on a narrow frame collapses the left sidebar. Eligibility must
    // include that space before the occupant's first shown report arrives.
    const normal = computeColumns(
-@@ -298,9 +303,11 @@ export function AppFrame({
+@@ -304,9 +309,11 @@ export function AppFrame({
    const overlays = useMemo(() => renderSlot('shell.overlay', {}), [renderSlot])
    // The leading seat serves drawers and fully hidden macOS sidebars.
    // Windows native captions keep their controls in the caption row instead.
@@ -592,7 +592,7 @@ index f4af01d..c2f84a4 100644
    return (
      <div
 diff --git a/packages/client/ui-layout/tests/app-frame.client.spec.tsx b/packages/client/ui-layout/tests/app-frame.client.spec.tsx
-index 5e7124b..404fabf 100644
+index be1d1db..a14ae5d 100644
 --- a/packages/client/ui-layout/tests/app-frame.client.spec.tsx
 +++ b/packages/client/ui-layout/tests/app-frame.client.spec.tsx
 @@ -298,6 +298,32 @@ describe('AppFrame', () => {

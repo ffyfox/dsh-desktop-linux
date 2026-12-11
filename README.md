@@ -6,8 +6,7 @@
 （`apps/desktop` 的 Electron 应用）的**打包流水线**移植到 Linux，产出
 AppImage / deb / rpm / Arch 包。
 
-上游目前不支持 Linux；本项目将其补齐：让官方打包流水线认得 `linux-x64` 与
-`linux-arm64` 并产出安装包。
+上游目前自带 x64 AppImage 打包；本项目补齐 deb/rpm/Arch、arm64 与 Linux 桌面体验（托盘、无边框模式、玻璃模式、CLI 命令菜单）。
 
 <p align="center">
   <img src="docs/screenshot.png" alt="DeepSeek Harness 桌面端普通模式界面（KDE）"><br>
@@ -102,7 +101,7 @@ pnpm --dir upstream install --frozen-lockfile # 安装上游工作区依赖
 
 产物落在 `upstream/apps/desktop/.desktop-build/targets/linux-x64/unsigned-artifacts/`（arm64 机器上是 `targets/linux-arm64/…`；`build.sh` 按 `uname -m` 自动选目标，不支持交叉构建）。
 
-deb / rpm 的 `Maintainer` 与 `Homepage` 取自 `upstream/apps/desktop/.env.linux`（首次运行 `build.sh` 时自动从 `.env.linux.example` 生成；只认该文件，不读同名环境变量）。
+deb / rpm 的 `Maintainer` 与 `Homepage` 由 `build.sh` 导出 `DSH_DESKTOP_LINUX_MAINTAINER` / `DSH_DESKTOP_LINUX_HOMEPAGE`（默认值见脚本，可用同名环境变量覆盖）。上游 0.3.0 的 `--unsigned` 路径不再读取 `.env.linux`。
 
 ### 硬性前提
 

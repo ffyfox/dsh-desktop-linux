@@ -1,83 +1,51 @@
 diff --git a/apps/desktop-publisher/tests/desktop-auto-update-environment.spec.ts b/apps/desktop-publisher/tests/desktop-auto-update-environment.spec.ts
-index dc951cf..9e06e8b 100644
+index 2054ca3..4688cb7 100644
 --- a/apps/desktop-publisher/tests/desktop-auto-update-environment.spec.ts
 +++ b/apps/desktop-publisher/tests/desktop-auto-update-environment.spec.ts
-@@ -110,8 +110,11 @@ describe('desktop auto-update environment', () => {
-     expect(() => resolveDesktopAutoUpdateEnvironment({
-       DSH_DESKTOP_AUTO_UPDATE_ENV: 'staging',
-     })).toThrow(/test.*production/u)
--    expect(() => resolveDesktopAutoUpdateTarget('linux', 'x64')).toThrow(/unsupported target/u)
--    expect(() => desktopBuildRecordFilename('linux-x64' as 'mac-arm64')).toThrow(/unsupported target/u)
-+    expect(resolveDesktopAutoUpdateTarget('linux', 'x64')).toBe('linux-x64')
+@@ -113,6 +113,8 @@ describe('desktop auto-update environment', () => {
+     expect(resolveDesktopAutoUpdateTarget('linux', 'x64')).toBe('linux-x64')
+     expect(() => resolveDesktopUploadConfig({ DSH_DESKTOP_AUTO_UPDATE_ENV: 'production' }, 'linux', 'x64')).toThrow(/unsupported target/u)
+     expect(desktopBuildRecordFilename('linux-x64')).toBe('linux-x64-release.json')
 +    expect(resolveDesktopAutoUpdateTarget('linux', 'arm64')).toBe('linux-arm64')
-+    expect(desktopBuildRecordFilename('linux-x64')).toBe('linux-x64-release.json')
 +    expect(desktopBuildRecordFilename('linux-arm64')).toBe('linux-arm64-release.json')
-+    expect(() => resolveDesktopAutoUpdateTarget('freebsd', 'x64')).toThrow(/unsupported target/u)
    })
  
    it('uses stable metadata by default and nightly metadata when explicitly selected', () => {
 diff --git a/apps/desktop/tests/desktop-build-paths.spec.ts b/apps/desktop/tests/desktop-build-paths.spec.ts
-index f9891eb..5631a5d 100644
+index 6987271..6e801f5 100644
 --- a/apps/desktop/tests/desktop-build-paths.spec.ts
 +++ b/apps/desktop/tests/desktop-build-paths.spec.ts
-@@ -1,6 +1,7 @@
- import { join, resolve, sep } from 'node:path'
- import { describe, expect, it } from 'vitest'
- import {
-+  desktopElectronExecutablePath,
-   desktopTargetBuildPaths,
-   desktopTargetPlatform,
-   developmentRuntimeDirectory,
-@@ -79,7 +80,8 @@ describe('desktop build paths', () => {
+@@ -90,7 +90,7 @@ describe('desktop build paths', () => {
      expect(desktopTargetPlatform('mac-arm64')).toEqual({ platform: 'darwin', arch: 'arm64' })
      expect(desktopTargetPlatform('mac-x64')).toEqual({ platform: 'darwin', arch: 'x64' })
      expect(desktopTargetPlatform('win-x64')).toEqual({ platform: 'win32', arch: 'x64' })
--    expect(() => desktopTargetPlatform('linux-x64' as 'mac-x64')).toThrow(/unsupported target/u)
-+    expect(desktopTargetPlatform('linux-x64')).toEqual({ platform: 'linux', arch: 'x64' })
+-    expect(() => desktopTargetPlatform('linux-arm64' as 'mac-x64')).toThrow(/unsupported target/u)
 +    expect(desktopTargetPlatform('linux-arm64')).toEqual({ platform: 'linux', arch: 'arm64' })
    })
  
    it('resolves environment overrides and rejects unsupported targets', () => {
-@@ -88,7 +90,18 @@ describe('desktop build paths', () => {
-       DSH_DESKTOP_TARGET_ARCH: 'x64',
+@@ -100,7 +100,8 @@ describe('desktop build paths', () => {
      }, 'darwin', 'arm64')).toBe('mac-x64')
      expect(resolveDesktopBuildTarget({}, 'win32', 'x64')).toBe('win-x64')
--    expect(() => resolveDesktopBuildTarget({}, 'linux', 'x64')).toThrow(/unsupported target/u)
--    expect(() => desktopTargetBuildPaths('linux-x64' as 'mac-x64')).toThrow(/unsupported target/u)
-+    expect(resolveDesktopBuildTarget({}, 'linux', 'x64')).toBe('linux-x64')
+     expect(resolveDesktopBuildTarget({}, 'linux', 'x64')).toBe('linux-x64')
 +    expect(resolveDesktopBuildTarget({}, 'linux', 'arm64')).toBe('linux-arm64')
-+    expect(desktopTargetBuildPaths('linux-x64').root).toContain(join('targets', 'linux-x64'))
+     expect(desktopTargetPlatform('linux-x64')).toEqual({ platform: 'linux', arch: 'x64' })
+-    expect(() => desktopTargetBuildPaths('linux-arm64' as 'mac-x64')).toThrow(/unsupported target/u)
 +    expect(desktopTargetBuildPaths('linux-arm64').root).toContain(join('targets', 'linux-arm64'))
-+    expect(() => resolveDesktopBuildTarget({}, 'freebsd', 'x64')).toThrow(/unsupported target/u)
-+    expect(() => desktopTargetBuildPaths('freebsd-x64' as 'mac-x64')).toThrow(/unsupported target/u)
-+  })
-+
-+  it('locates the Electron executable inside each target distribution', () => {
-+    expect(desktopElectronExecutablePath('mac-arm64')).toBe('Electron.app/Contents/MacOS/Electron')
-+    expect(desktopElectronExecutablePath('win-x64')).toBe('electron.exe')
-+    expect(desktopElectronExecutablePath('linux-x64')).toBe('electron')
-+    expect(desktopElectronExecutablePath('linux-arm64')).toBe('electron')
    })
  })
 diff --git a/apps/desktop/tests/package-target.spec.ts b/apps/desktop/tests/package-target.spec.ts
-index ba647d7..c486ccd 100644
+index 00ed708..76c13d3 100644
 --- a/apps/desktop/tests/package-target.spec.ts
 +++ b/apps/desktop/tests/package-target.spec.ts
-@@ -26,7 +26,16 @@ describe('desktop package target', () => {
-   })
+@@ -34,6 +34,10 @@ describe('desktop package target', () => {
  
    it('rejects unsupported targets and hosts before building', () => {
--    expect(() => resolveDesktopPackageTarget('linux-x64', 'linux', 'x64')).toThrow(/unsupported target/u)
-+    expect(resolveDesktopPackageTarget('linux-x64', 'linux', 'x64')).toMatchObject({
-+      platform: 'linux', arch: 'x64', builderPlatform: '--linux', builderArch: '--x64',
-+    })
+     expect(() => resolveDesktopPackageTarget('linux-x64', 'linux', 'arm64')).toThrow(/Linux x64/u)
 +    expect(resolveDesktopPackageTarget('linux-arm64', 'linux', 'arm64')).toMatchObject({
 +      platform: 'linux', arch: 'arm64', builderPlatform: '--linux', builderArch: '--arm64',
 +    })
-+    expect(() => resolveDesktopPackageTarget('linux-x64', 'linux', 'arm64')).toThrow(/Linux x64 build host/u)
-+    expect(() => resolveDesktopPackageTarget('linux-arm64', 'linux', 'x64')).toThrow(/Linux arm64 build host/u)
-+    expect(() => resolveDesktopPackageTarget('freebsd-x64', 'linux', 'x64')).toThrow(/unsupported target/u)
-+    expect(() => resolveDesktopPackageTarget('linux-x64', 'darwin', 'x64')).toThrow(/Linux build host/u)
++    expect(() => resolveDesktopPackageTarget('linux-arm64', 'linux', 'x64')).toThrow(/Linux arm64/u)
      expect(() => resolveDesktopPackageTarget('win-x64', 'darwin', 'arm64')).toThrow(/Windows x64/u)
      expect(() => resolveDesktopPackageTarget('mac-arm64', 'darwin', 'x64')).toThrow(/Apple Silicon/u)
      expect(() => resolveDesktopPackageTarget('mac-arm64', 'linux', 'arm64')).toThrow(/macOS/u)

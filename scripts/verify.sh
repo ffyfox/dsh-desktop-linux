@@ -146,7 +146,7 @@ artifact_version() {
 #   pending = 已知欠账，尚未补断言（SKIP，不拦 CI）
 declare -A PATCH_COVERAGE=(
   [0001]=verify [0002]=verify [0003]=verify [0004]=verify [0005]=verify
-  [0006]=verify [0007]=tests  [0008]=verify [0009]=verify [0010]=verify
+  [0006]=verify [0007]=tests  [0008]=verify [0009]=verify
   [0011]=verify [0012]=verify [0013]=verify [0016]=verify [0017]=verify
   [0018]=matrix [0019]=matrix [0020]=verify
 )
@@ -442,7 +442,8 @@ else
   skip "没能从 PKGBUILD 里取出 .desktop"
 fi
 
-# 策略通道是 Windows/macOS 专有的，Linux 产物里不该出现这个字段（补丁 0010）。
+# 策略通道是 Windows/macOS 专有的，Linux 产物里不该出现这个字段（上游 0.3.0 起
+# electron-builder 配置对非 Windows 的 unsigned 构建已直接跳过策略）。
 if [[ -f "$APPDSH/package.json" ]]; then
   if grep -q 'dshMandatoryUpdatePolicy' "$APPDSH/package.json"; then
     bad "Linux 产物的 manifest 里出现了 dshMandatoryUpdatePolicy"
@@ -468,8 +469,8 @@ else
   skip "缺少 dsh-home-paths 的 built lib，跳过根解析检查"
 fi
 
-# Linux 上客户端把 x-client-platform 报成 desktop-mac：platform === 'win32' ? 'desktop-win' : 'desktop-mac'。
-# 这是记录在案的行为（不是缺陷），但它意味着 Platform 侧看到的是一台 macOS 客户端。
+# 0.3.0 起 Linux 客户端把 x-client-platform 报成 desktop-linux（darwin → desktop-mac，
+# 无平台 → web）；此前 Linux 会误报成 desktop-mac。这里锁定上游当前的身份映射。
 # 0.2.2-rc.2 起这个函数只能从 ./client-metadata 子路径拿到（包根不再转出），而该子路径在产物里
 # 落在 lib/types/client-metadata.js —— tsdown 只把入口打成 lib/index.js。
 if [[ -n "$NODE" && -f "$APPDSH/node_modules/@deepseek-ai/dsh-deepseek-account/lib/types/client-metadata.js" ]]; then
@@ -480,8 +481,8 @@ if [[ -n "$NODE" && -f "$APPDSH/node_modules/@deepseek-ai/dsh-deepseek-account/l
       p === 'null' ? platformClientHeaders(null, c)['x-client-platform']
                    : platformClientHeaders(p, c)['x-client-platform']).join(' '))
   " 2>/dev/null)"
-  if [[ "$platform_header" == 'desktop-mac desktop-mac web' ]]; then
-    ok "客户端身份：linux→desktop-mac（已记录）、darwin→desktop-mac、null→web"
+  if [[ "$platform_header" == 'desktop-linux desktop-mac web' ]]; then
+    ok "客户端身份：linux→desktop-linux、darwin→desktop-mac、null→web"
   else
     bad "客户端身份与记录不符：$platform_header"
   fi

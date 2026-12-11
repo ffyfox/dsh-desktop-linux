@@ -1,69 +1,35 @@
 diff --git a/apps/desktop/scripts/desktop-upload-plan.ts b/apps/desktop/scripts/desktop-upload-plan.ts
-index e98ed1d..ec06061 100644
+index d74cb28..71377b7 100644
 --- a/apps/desktop/scripts/desktop-upload-plan.ts
 +++ b/apps/desktop/scripts/desktop-upload-plan.ts
-@@ -24,6 +24,8 @@ const TARGETS = {
-   'mac-arm64': { platform: 'darwin', arch: 'arm64', os: 'mac' },
-   'mac-x64': { platform: 'darwin', arch: 'x64', os: 'mac' },
-   'win-x64': { platform: 'win32', arch: 'x64', os: 'win' },
-+  'linux-x64': { platform: 'linux', arch: 'x64', os: 'linux' },
-+  'linux-arm64': { platform: 'linux', arch: 'arm64', os: 'linux' },
+@@ -26,6 +26,7 @@ const TARGETS = {
+   'mac-arm64': { platform: 'darwin', arch: 'arm64' },
+   'mac-x64': { platform: 'darwin', arch: 'x64' },
+   'linux-x64': { platform: 'linux', arch: 'x64' },
++  'linux-arm64': { platform: 'linux', arch: 'arm64' },
+   'win-x64': { platform: 'win32', arch: 'x64' },
  } as const satisfies Record<DesktopPackageTargetName, {
    readonly platform: NodeJS.Platform
-   readonly arch: string
 diff --git a/apps/desktop/scripts/package-target.ts b/apps/desktop/scripts/package-target.ts
-index 1dffd14..6c69872 100644
+index e816fa6..51fee12 100644
 --- a/apps/desktop/scripts/package-target.ts
 +++ b/apps/desktop/scripts/package-target.ts
-@@ -48,14 +48,14 @@ const DESKTOP_UPLOAD_CREDENTIAL_ENV_NAMES = new Set([
- const AUTOMATIC_BUILD_VERSION = 'auto'
+@@ -62,6 +62,7 @@ export interface DesktopPackageTarget {
  
- /** Fixed platform and architecture identifiers exposed by package scripts. */
--export type DesktopPackageTargetName = 'mac-arm64' | 'mac-x64' | 'win-x64'
-+export type DesktopPackageTargetName = 'mac-arm64' | 'mac-x64' | 'win-x64' | 'linux-x64' | 'linux-arm64'
- 
- /** One supported release target and its electron-builder selectors. */
- export interface DesktopPackageTarget {
-   readonly name: DesktopPackageTargetName
--  readonly platform: 'darwin' | 'win32'
-+  readonly platform: 'darwin' | 'win32' | 'linux'
-   readonly arch: 'arm64' | 'x64'
--  readonly builderPlatform: '--mac' | '--win'
-+  readonly builderPlatform: '--mac' | '--win' | '--linux'
-   readonly builderArch: '--arm64' | '--x64'
- }
- 
-@@ -81,6 +81,20 @@ const TARGETS: Record<DesktopPackageTargetName, DesktopPackageTarget> = {
-     builderPlatform: '--win',
-     builderArch: '--x64',
-   },
-+  'linux-x64': {
-+    name: 'linux-x64',
-+    platform: 'linux',
-+    arch: 'x64',
-+    builderPlatform: '--linux',
-+    builderArch: '--x64',
-+  },
-+  'linux-arm64': {
-+    name: 'linux-arm64',
-+    platform: 'linux',
-+    arch: 'arm64',
-+    builderPlatform: '--linux',
-+    builderArch: '--arm64',
-+  },
- }
- 
- /**
-@@ -190,6 +204,12 @@ export function resolveDesktopPackageTarget(
-   if (name === 'mac-x64' && hostArch !== 'arm64' && hostArch !== 'x64') {
-     throw new Error('desktop package: mac-x64 requires an Intel Mac or Apple Silicon with Rosetta')
+ const TARGETS: Record<DesktopBuildTarget, DesktopPackageTarget> = {
+   'linux-x64': { name: 'linux-x64', platform: 'linux', arch: 'x64', builderPlatform: '--linux', builderArch: '--x64' },
++  'linux-arm64': { name: 'linux-arm64', platform: 'linux', arch: 'arm64', builderPlatform: '--linux', builderArch: '--arm64' },
+   'mac-arm64': {
+     name: 'mac-arm64',
+     platform: 'darwin',
+@@ -180,8 +181,8 @@ export function resolveDesktopPackageTarget(
+     throw new Error(`desktop package: unsupported target ${JSON.stringify(name)}; expected ${Object.keys(TARGETS).join(', ')}`)
    }
-+  if (target.platform === 'linux' && hostPlatform !== 'linux') {
-+    throw new Error(`desktop package: ${name} requires a Linux build host`)
-+  }
-+  if (target.platform === 'linux' && hostArch !== target.arch) {
+   const target = TARGETS[name]
+-  if (target.platform === 'linux' && (hostPlatform !== 'linux' || hostArch !== 'x64')) {
+-    throw new Error('desktop package: linux-x64 requires a Linux x64 build host')
++  if (target.platform === 'linux' && (hostPlatform !== 'linux' || hostArch !== target.arch)) {
 +    throw new Error(`desktop package: ${name} requires a Linux ${target.arch} build host`)
-+  }
-   return target
- }
- 
+   }
+   if (target.platform === 'win32' && (hostPlatform !== 'win32' || hostArch !== 'x64')) {
+     throw new Error('desktop package: win-x64 requires a Windows x64 build host')

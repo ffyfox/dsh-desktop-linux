@@ -16,10 +16,10 @@
 # pnpm 9 会报 ERR_PNPM_LOCKFILE_CONFIG_MISMATCH。
 
 pkgname=dsh-desktop-linux
-pkgver=0.2.3alpha4
+pkgver=0.3.0alpha1
 pkgrel=1
-_tag='dsh-v0.2.3-alpha.4'
-_commit='da0d9842537f4ce472691d53ad9467eaa5a0b0a8'
+_tag='dsh-v0.3.0-alpha.1'
+_commit='741a7ae1a55f760398cf93ae3fd9dbd97cb07e90'
 # GitHub 源码包的顶层目录名 = <repo>-<tag>，tag 自带的 "v" 不剥（实测 dsh-v0.2.1-alpha.2）
 _srcdirname="deepseek-harness-$_tag"
 
@@ -75,7 +75,7 @@ _dsh_unpacked_dir() {
 }
 
 # 上游的 npm 脚本名用的是 electron-builder 的架构词（x64 / arm64），与目录名
-# （linux-x64 / linux-arm64）不是一个写法：脚本是 package:linux:x64:dir。
+# （linux-x64 / linux-arm64）不是一个写法：脚本是 package:linux:x64:unsigned:dir。
 _dsh_pkgarch() {
   case "${CARCH:-x86_64}" in
     x86_64)  printf 'x64' ;;
@@ -95,7 +95,6 @@ source=("$pkgname-$pkgver.tar.gz::https://github.com/deepseek-ai/deepseek-harnes
         '0007-tests-linux-x64-supported.patch'
         '0008-desktop-host-runtime-standalone-node.patch'
         '0009-desktop-packaging-host-runtime.patch'
-        '0010-desktop-linux-policy-opt-out.patch'
         '0011-desktop-linux-package-metadata.patch'
         '0012-desktop-build-commit-release-archive.patch'
         '0013-desktop-linux-tray.patch'
@@ -107,33 +106,32 @@ source=("$pkgname-$pkgver.tar.gz::https://github.com/deepseek-ai/deepseek-harnes
         # 补丁系列是文本 diff，装不下托盘 PNG —— GNU patch（makepkg 与 PKGBUILD 都用它）
         # 不支持 git 的二进制补丁。所以这张图作为普通本地 source 平铺过来，由 prepare() 放进源码树。
         'tray-linux.png')
-sha256sums=('6f42079f17b65b3052fa56ffe2cfa07f262da27318092469324fc2fb8b9d09e9'
-            '92f65023656bab7810f3544b51016f787aacd889c69690a2901697e3ddf668f1'
-            'ee65f23a4d4e2c47a9e30521061fc6b059b8c1e1e8183148d5237b4541bd2daa'
-            '7b8f5f4641cef66a330d41c1f06c585d7dfe86c030c716d1c8dcccabbca405a1'
-            '7c5a97dd42577f37c8a7a56222d32b35b47e1d46b66ed6ecca9c59c66996391a'
-            '0370d0c99599b12533d5633336e1d6f68d429aaece0310112c13cc8e43aa89dd'
-            'f0adc26423b24a32764a86b844bcec3515773ca2af680757f0406d30bef87daa'
-            'e498accb73ab6bef01ca38516fbad36d7ad58641eb7a28cfd225ff0a5b06b4cf'
-            '6dcadd406d5b7cf30d158966d0fc45a3406f04d88ef460c318888108302ca321'
-            '6db4e543c7a94c929b39f9720dc4ae3f859665423f94675a40a15388a29b4d1b'
-            'ee8cc0db266ad2923875cb6a311682036f279a03092d2acafcc7ecb9c36b8595'
+sha256sums=('4966a55784188c1c7c47f494e59ea42acdcc1f0b621143e21683d73255ddab3b'
+            'd9d4081efdcb226febdc9ce96a40deac092496b0801e9eb0b96617967f51f73f'
+            'ce4c8042ff0dead0d7133489b274e6d01437fd0d82d48b8e71eef6b238ed790d'
+            'a376d7e818713eeda2523c4390da9a939d2bba49258a2a0ccf6ea0560ab003e7'
+            'c328d62379f6a6ae06cd7779474f9d70b9e62625c26f0d511e3eb423ad39c567'
+            'fb16790fd9d05cb6a61657309ea365e9c00778c0168cd571b79675355a46bf30'
+            '4371e2ae528185f60dd5fb8adfdf552c68b8f868a398f463bd691f4347fb01af'
+            'bb82d07a8a06b3ef83d7f65cd6301ffa0ad2088859416753ee31380e5aa15df1'
+            'bb06bb49e50c64e414d97ff1b0ad58d43797df9582867eed2d6c1b7ca23f7a05'
+            '23c98eefa83ea7ebc59a26c12c4090057006ca71881ee2745452a85abe021c56'
             'a3ff4a524a4ebe28551797bd36dab7b7139516e668462f054e616e8a521e3e8f'
             '344ea3db1a2b8c36041dc4d732945524fe7b9953bed272985a00971e9ebb63c6'
-            '989fad62ea2913bc93b8eaa728a176716afc42f707fa9e3f47d9302d85d31cd5'
-            'ec1ce80dccbd3bd0b2b27b44e36aebbbe3ea654e18b95a6ad1f5781665996b2a'
-            '55635d938352a4cb75bafc4c48f13300dd368c4a5ee2a9692678432c94fb5051'
-            'bf625b1425b23c1258fc5cc16d631ae8015643533f08b803cc2586f7b08b9681'
-            '5f1eb29595c428965dc228b282a1eded99c2880d0ecba63db4deadc07ad1beca'
-            '6838eb621b5366849ae4f18be35c7c0c0da19b35b01ab3e65c192c4b270de555'
+            '4a4db1e084bd9a963e7cc07cec55243d6d179deb364257e3ec20c47a2c3809b4'
+            '0787aa0ff2558e5cf2aa6b7ec7ef1660a4593eddd8c7d8cda815d4387cfb66ea'
+            '452b3a1a17cde01a997b34ea52b8392f40b5ea2c92fa4df434d3d1db2c2eb7a3'
+            'c9552032fff64d8ed3ee4da219cdc7f4b453fb69ca2438224a06591830494d3c'
+            '00420bf4c03afd2afd82ef84718e9a05af9082c286d7a3a163ef8f9f89aab0fd'
+            'ff780330913fdfb858e508bae328986868797cfff50c1707a47b603dee8a9cc5'
             'd1153ab7bb1c61ca7f6568b4525f6c3f3c7bf9a9e29af1697f3c02da7dee5322')
 
 prepare() {
   cd "$srcdir"
 
   # makepkg 只在成功后才清 $srcdir。失败重跑时它会重新解包源码包，把补丁改过的文件恢复
-  # 原状，却留下补丁新增的文件（0005 的 .env.linux.example）—— 于是 0005 变成「一半已
-  # 应用」，正向反向都打不上。直接从源码包重建工作树，prepare() 就可以反复执行。
+  # 原状，却留下补丁新增的文件（如 0011 / 0018 / 0019 / 0020 的新文件）—— 于是后续补丁
+  # 变成「一半已应用」，正向反向都打不上。直接从源码包重建工作树，prepare() 就可以反复执行。
   rm -rf "$_srcdirname"
   bsdtar -xf "$srcdir/$pkgname-$pkgver.tar.gz" -C "$srcdir"
   cd "$_srcdirname"
@@ -230,21 +228,11 @@ JS
     fi
   fi
 
-  # Linux 发布设置：APP_ID 必填。MAINTAINER/HOMEPAGE 只在打 deb/rpm 时要（fpm 的 control
-  # 缺这两项会拒收），本包只出未打包目录，所以不需要。
-  # 强制更新策略通道是 Windows/macOS 专有的：Linux 产物没有更新通道，所以不嵌入策略、不轮询，
-  # 上游要求必填的 *_ORIGIN 在这里用不到。
-  cat > apps/desktop/.env.linux <<EOF
-DSH_DESKTOP_APP_ID=com.deepseek.harness
-EOF
-
-  # 发布设置只能来自文件（环境里的同名变量会被 desktop-package-environment 剥掉），所以要让
-  # 构建期内部的 pnpm 走镜像源、必须写进 .env.linux。打包者用环境变量传入，不传则保持上游默认
-  # （registry.npmjs.org —— 本机实测单条请求要 30–40 秒，payload 安装会直接超时失败）：
+  # 上游 0.3.0 的 --unsigned 路径不读 .env.linux（localUnsignedPackageEnvironment 直接给出
+  # APP_ID=com.deepseek.harness），所以这里不再写发布设置文件。构建期内部的 pnpm 要走镜像源时，
+  # 直接把 DSH_DESKTOP_NPM_REGISTRY 传进环境即可（它不在被剥离的发布设置名单里）：
   #   DSH_DESKTOP_NPM_REGISTRY=https://registry.npmmirror.com makepkg -C -s --nocheck
-  if [[ -n "${DSH_DESKTOP_NPM_REGISTRY:-}" ]]; then
-    printf 'DSH_DESKTOP_NPM_REGISTRY=%s\n' "$DSH_DESKTOP_NPM_REGISTRY" >> apps/desktop/.env.linux
-  fi
+  # （本机实测 registry.npmjs.org 单条请求要 30–40 秒，payload 安装会直接超时失败。）
 
   "$PNPM" install --frozen-lockfile
 
@@ -275,7 +263,7 @@ EOF
     error "不支持的目标架构：${CARCH:-未设置}"
     return 1
   fi
-  "$PNPM" --dir apps/desktop run "package:linux:${pkgarch}:dir"
+  "$PNPM" --dir apps/desktop run "package:linux:${pkgarch}:unsigned:dir"
 }
 
 package() {
