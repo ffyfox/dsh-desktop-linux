@@ -16,10 +16,10 @@
 # pnpm 9 会报 ERR_PNPM_LOCKFILE_CONFIG_MISMATCH。
 
 pkgname=dsh-desktop-linux
-pkgver=0.3.0alpha1
+pkgver=0.3.0rc1
 pkgrel=1
-_tag='dsh-v0.3.0-alpha.1'
-_commit='741a7ae1a55f760398cf93ae3fd9dbd97cb07e90'
+_tag='dsh-v0.3.0-rc.1'
+_commit='bb6cdc38265d7e445b9ae6e18ff025cc918a9b87'
 # GitHub 源码包的顶层目录名 = <repo>-<tag>，tag 自带的 "v" 不剥（实测 dsh-v0.2.1-alpha.2）
 _srcdirname="deepseek-harness-$_tag"
 
@@ -106,13 +106,13 @@ source=("$pkgname-$pkgver.tar.gz::https://github.com/deepseek-ai/deepseek-harnes
         # 补丁系列是文本 diff，装不下托盘 PNG —— GNU patch（makepkg 与 PKGBUILD 都用它）
         # 不支持 git 的二进制补丁。所以这张图作为普通本地 source 平铺过来，由 prepare() 放进源码树。
         'tray-linux.png')
-sha256sums=('4966a55784188c1c7c47f494e59ea42acdcc1f0b621143e21683d73255ddab3b'
+sha256sums=('e2063db02072bce3ccd73f5f60d467f6cdddbe34b5b6a7a671a80184aa0b0deb'
             'd9d4081efdcb226febdc9ce96a40deac092496b0801e9eb0b96617967f51f73f'
             'ce4c8042ff0dead0d7133489b274e6d01437fd0d82d48b8e71eef6b238ed790d'
             'a376d7e818713eeda2523c4390da9a939d2bba49258a2a0ccf6ea0560ab003e7'
             'c328d62379f6a6ae06cd7779474f9d70b9e62625c26f0d511e3eb423ad39c567'
             'fb16790fd9d05cb6a61657309ea365e9c00778c0168cd571b79675355a46bf30'
-            '4371e2ae528185f60dd5fb8adfdf552c68b8f868a398f463bd691f4347fb01af'
+            'fb20f4e22cd32cce667387864ce9031c87aaf8ce3ee3193bb183382e55dbc683'
             'bb82d07a8a06b3ef83d7f65cd6301ffa0ad2088859416753ee31380e5aa15df1'
             'bb06bb49e50c64e414d97ff1b0ad58d43797df9582867eed2d6c1b7ca23f7a05'
             '23c98eefa83ea7ebc59a26c12c4090057006ca71881ee2745452a85abe021c56'
@@ -122,7 +122,7 @@ sha256sums=('4966a55784188c1c7c47f494e59ea42acdcc1f0b621143e21683d73255ddab3b'
             '0787aa0ff2558e5cf2aa6b7ec7ef1660a4593eddd8c7d8cda815d4387cfb66ea'
             '452b3a1a17cde01a997b34ea52b8392f40b5ea2c92fa4df434d3d1db2c2eb7a3'
             'c9552032fff64d8ed3ee4da219cdc7f4b453fb69ca2438224a06591830494d3c'
-            '00420bf4c03afd2afd82ef84718e9a05af9082c286d7a3a163ef8f9f89aab0fd'
+            '1810e74d43a114ca07e27b0ce5bc157b2c0990f1eb72aa396655ebdd64302c99'
             'ff780330913fdfb858e508bae328986868797cfff50c1707a47b603dee8a9cc5'
             'd1153ab7bb1c61ca7f6568b4525f6c3f3c7bf9a9e29af1697f3c02da7dee5322')
 
