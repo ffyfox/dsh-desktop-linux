@@ -11,7 +11,7 @@ index d74cb28..71377b7 100644
  } as const satisfies Record<DesktopPackageTargetName, {
    readonly platform: NodeJS.Platform
 diff --git a/apps/desktop/scripts/package-target.ts b/apps/desktop/scripts/package-target.ts
-index e816fa6..51fee12 100644
+index 0142f9d..4f8e0cd 100644
 --- a/apps/desktop/scripts/package-target.ts
 +++ b/apps/desktop/scripts/package-target.ts
 @@ -62,6 +62,7 @@ export interface DesktopPackageTarget {

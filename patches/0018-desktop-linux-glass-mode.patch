@@ -629,7 +629,7 @@ index be1d1db..a14ae5d 100644
      selectedSessionTitle = 'Session title'
      const { instance, frame, slotCalls, getByTestId } = mountFrame()
 diff --git a/packages/client/ui-plugin-manager/src/client/PluginManagerPage.module.css b/packages/client/ui-plugin-manager/src/client/PluginManagerPage.module.css
-index 6b64476..7107f6c 100644
+index 931e878..048a6e4 100644
 --- a/packages/client/ui-plugin-manager/src/client/PluginManagerPage.module.css
 +++ b/packages/client/ui-plugin-manager/src/client/PluginManagerPage.module.css
 @@ -174,8 +174,10 @@

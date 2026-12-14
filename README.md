@@ -168,7 +168,6 @@ cd pkgbuild && makepkg -si
 - **没有自动更新。** 上游更新通道仅面向 Windows 与 macOS，Linux 版不嵌入更新策略、不会自动更新。
 - **AppImage 不提供「管理 dsh 命令…」入口。** AppImage 每次运行挂载在临时目录，无法持久化命令链接；如需终端命令，请使用 deb / rpm / Arch 包，或自行安装官方 CLI。
 - **不签名。** 产物是 unsigned 构建；Release 附带 `SHA256SUMS` 与 GitHub 构建溯源校验。
-- **Platform 侧会把 Linux 客户端认成 macOS。** 上游客户端身份映射为 `platform === 'win32' ? 'desktop-win' : 'desktop-mac'`，Linux 落到 `desktop-mac`（同一请求里的 `device_model` 仍为 `linux-x64` 或 `linux-arm64`）。
 
 ## 许可
 

@@ -943,7 +943,7 @@ index 3a290c1..72cb64e 100644
 +  })
  })
 diff --git a/tsconfig.client.json b/tsconfig.client.json
-index 450cdac..8f5f96d 100644
+index af25b5a..5b873ac 100644
 --- a/tsconfig.client.json
 +++ b/tsconfig.client.json
 @@ -21,6 +21,7 @@
