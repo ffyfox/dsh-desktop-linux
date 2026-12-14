@@ -117,6 +117,18 @@ class PackagingTests(unittest.TestCase):
         self.assertIn("TARGET_ARCH", result.stderr)
         self.assertNotIn("Traceback", result.stderr)
 
+    def test_arch_workflow_uses_checked_package(self):
+        import yaml
+
+        workflow = yaml.safe_load((ROOT / ".github/workflows/build.yml").read_text())
+        steps = workflow["jobs"]["arch"]["steps"]
+        checked = "${{ steps.arch_package.outputs.path }}"
+        upload, = [s["with"] for s in steps if s.get("with", {}).get("name") == "${{ matrix.artifact }}"]
+        self.assertEqual(upload["path"], checked)
+        report, = [s for s in steps if "NAMCAP_LOG" in s.get("env", {})]
+        self.assertEqual(report["env"]["ARCH_PACKAGE"], checked)
+        self.assertIn('namcap "$ARCH_PACKAGE"', report["run"])
+
     def test_ui_diagnostic(self):
         # 拦截本进程内的 fetch，不需要浏览器或监听端口。
         fixture = self.root / "probe.mjs"

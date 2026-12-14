@@ -405,9 +405,10 @@ jobs:
       # 只打印 error tag 和计数：warning 有四千多条（全是上游预编译二进制的 FULL RELRO）。
       - name: namcap 包（仅报告）
         env:
+          ARCH_PACKAGE: ${{ steps.arch_package.outputs.path }}
           NAMCAP_LOG: ${{ runner.temp }}/namcap-package.txt
         run: |
-          namcap pkgbuild/*.pkg.tar.zst > "$NAMCAP_LOG" 2>&1 || true
+          namcap "$ARCH_PACKAGE" > "$NAMCAP_LOG" 2>&1 || true
           echo "namcap 包级别：$(grep -c ' E: ' "$NAMCAP_LOG" || true) 条 error tag，$(grep -c ' W: ' "$NAMCAP_LOG" || true) 条 warning tag"
           grep ' E: ' "$NAMCAP_LOG" | cut -c1-160 || true
 
@@ -424,9 +425,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.artifact }}
-          path: |
-            pkgbuild/*.pkg.tar.zst
-          include-hidden-files: true
+          path: ${{ steps.arch_package.outputs.path }}
           if-no-files-found: error
           retention-days: 14
 
