@@ -14,6 +14,7 @@ src/
 
 # 依赖与缓存
 node_modules/
+__pycache__/
 .pnpm-store/
 .electron-cache/
 

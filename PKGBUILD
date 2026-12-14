@@ -12,7 +12,7 @@
 # 而不是 makepkg 那个起始目录变量名——写了字面量就会被报成 "File referenced in ..."，
 # 让 namcap 出假阳性。精确写法见 scripts/pkgbuild-dir.sh 的注释。
 #
-# 硬性前提：pnpm >= 11。仓库声明 packageManager: pnpm@11.28.5，pnpm 11 会自己切到该版本；
+# 硬性前提：pnpm 11.x。pnpm 11 会按上游 packageManager 自动切换版本；
 # pnpm 9 会报 ERR_PNPM_LOCKFILE_CONFIG_MISMATCH。
 
 pkgname=dsh-desktop-linux
@@ -22,6 +22,7 @@ _tag='dsh-v0.3.0-rc.2'
 _commit='3c8592f5417a5cb74e52832ac656260f3a3b58ee'
 # GitHub 源码包的顶层目录名 = <repo>-<tag>，tag 自带的 "v" 不剥（实测 dsh-v0.2.1-alpha.2）
 _srcdirname="deepseek-harness-$_tag"
+_pnpm_version='11.28.5'
 
 pkgdesc='Official DeepSeek Harness desktop application (Electron shell around a bundled dsh runtime)'
 # 两个架构都出，但都必须在各自的机器上原生打：package-target 的宿主守卫要求宿主架构 == 目标
@@ -126,6 +127,46 @@ sha256sums=('651d5a8039813e4dbf66680adb25efb582ed885bb96d210e3be4940d46fe1220'
             'ff780330913fdfb858e508bae328986868797cfff50c1707a47b603dee8a9cc5'
             'd1153ab7bb1c61ca7f6568b4525f6c3f3c7bf9a9e29af1697f3c02da7dee5322')
 
+# 这两段函数也供 scripts/select-pnpm.sh 调用，摊平后的 PKGBUILD 仍可独立构建。
+# 上游 package-target.ts、flock-entry.ts 和 dev.ts 会直接用 node 执行 npm_execpath。
+# pnpm 自管理可能切到 @pnpm/exe 二进制，需要在相同的 packageManager 下实测入口。
+_dsh_pnpm_entry_runs_under_node() (
+  local probe
+  probe="$(mktemp -d)" || return 1
+  trap 'rm -rf -- "$probe"' EXIT
+  cd "$probe" || return 1
+  cat > package.json <<JSON
+{ "name": "pnpm-entry-probe", "private": true, "packageManager": "pnpm@$_pnpm_version",
+  "scripts": { "probe": "node probe.cjs" } }
+JSON
+  cat > probe.cjs <<'JS'
+require('node:child_process').execFileSync(process.execPath, [process.env.npm_execpath, '--version'], { stdio: 'ignore' })
+JS
+  "$1" run --silent probe >/dev/null 2>&1
+)
+
+# stdout 只返回被选中的可执行路径，诊断信息走 stderr。
+_dsh_select_pnpm() {
+  local system fallback candidate version
+  system="$(command -v pnpm || true)"
+  fallback="$HOME/.local/share/dsh-pnpm-11/node_modules/.bin/pnpm"
+  for candidate in "$system" "$fallback"; do
+    [[ -x "$candidate" ]] || continue
+    version="$("$candidate" --version 2>/dev/null)" || continue
+    if [[ "$version" != "${_pnpm_version%%.*}."* ]]; then
+      echo "跳过 $candidate：版本 $version 与 pnpm@$_pnpm_version 主版本不符" >&2
+    elif ! _dsh_pnpm_entry_runs_under_node "$candidate"; then
+      echo "跳过 $candidate：npm_execpath 无法由 node 执行，请用 npm 或 corepack 安装" >&2
+    else
+      echo "==> 使用 $candidate ($version)" >&2
+      printf '%s\n' "$candidate"
+      return 0
+    fi
+  done
+  echo "请安装隔离版 pnpm（Arch 需另装 npm）：npm i --prefix ~/.local/share/dsh-pnpm-11 pnpm@$_pnpm_version" >&2
+  return 1
+}
+
 prepare() {
   cd "$srcdir"
 
@@ -154,16 +195,6 @@ prepare() {
 build() {
   cd "$_srcdirname"
 
-  # 上游三处脚本是无条件 `node $npm_execpath` 复起 pnpm（package-target.ts / flock-entry.ts /
-  # dev.ts），所以「它交给脚本的入口能不能被 node 执行」是硬前提。
-  #
-  # 光把 /usr/bin 钉在 PATH 最前**拦不住**：pnpm 的版本自管理在「运行版本 ≠ packageManager
-  # 声明版本」时会在 pnpm 内部把入口换成自己取的副本，pnpm 12 取的是 @pnpm/exe（ELF），
-  # node 加载它直接 SyntaxError —— 2026-10-15 的 CI arch job 就是这样挂的（容器里 pacman
-  # 装到 pnpm 12，自管理切到 store 里的 @pnpm/exe）。所以下面不只看版本，还要探一次入口，
-  # 探不过就退到隔离版（npm 装的 11.28.5，与声明版本一致、不会自管理，入口是 JS）。
-  # 探法与 scripts/select-pnpm.sh 同源 —— 那份给 build.sh / dev-desktop.sh 用，而 pkgbuild/
-  # 摊平目录里没有 scripts/，所以这里只能内联一份。
   export PATH="/usr/bin:$PATH"
 
   # 隔离的 dsh 数据目录：构建期 Host 会往这里写东西，绝不能落到用户真实的 ~/.dsh。
@@ -178,55 +209,8 @@ build() {
   export DSH_DESKTOP_BUILD_COMMIT="$_commit"
   export DSH_DESKTOP_BUILD_DIRTY=1
 
-  # --- 挑一个合用的 pnpm：版本 11.x + 入口能被 node 执行（两条缺一不可）---
-
-  # 复刻上游那三处的调用方式：在钉了同一个 packageManager 的临时工程里跑一个脚本，让脚本
-  # 自己执行 `node $npm_execpath --version`（上游就是这么炸的）。
-  _dsh_pnpm_entry_runs_under_node() {
-    local probe rc=0
-    probe="$(mktemp -d)"
-    cat > "$probe/package.json" <<'JSON'
-{ "name": "pnpm-entry-probe", "private": true, "packageManager": "pnpm@11.28.5",
-  "scripts": { "probe": "node probe.cjs" } }
-JSON
-    cat > "$probe/probe.cjs" <<'JS'
-require('node:child_process').execFileSync(process.execPath, [process.env.npm_execpath, '--version'], { stdio: 'ignore' })
-JS
-    ( cd "$probe" && "$1" run --silent probe >/dev/null 2>&1 ) || rc=$?
-    rm -rf "$probe"
-    return "$rc"
-  }
-
-  _dsh_pnpm_usable() {
-    [[ -n "${1:-}" && -x "$1" ]] || return 1
-    [[ "$("$1" --version 2>/dev/null)" == 11.* ]] || return 1
-    _dsh_pnpm_entry_runs_under_node "$1"
-  }
-
-  local PNPM _pnpm_why="" _pnpm_version
-  PNPM="$(command -v pnpm || true)"
-  if [[ -z "$PNPM" ]]; then
-    _pnpm_why="系统里没有 pnpm"
-  else
-    _pnpm_version="$("$PNPM" --version 2>/dev/null || true)"
-    if [[ "$_pnpm_version" != 11.* ]]; then
-      _pnpm_why="版本不是 11.x（${_pnpm_version:-取不到版本}）—— 上游声明 packageManager: pnpm@11.28.5，pnpm 9 会报 ERR_PNPM_LOCKFILE_CONFIG_MISMATCH，pnpm 12 会自管理换入口"
-    elif ! _dsh_pnpm_entry_runs_under_node "$PNPM"; then
-      _pnpm_why="它交给脚本的入口不能被 node 执行（自管理换成了 @pnpm/exe 之类的二进制）"
-    fi
-  fi
-
-  if [[ -n "$_pnpm_why" ]]; then
-    local _pnpm_fallback="$HOME/.local/share/dsh-pnpm-11/node_modules/.bin/pnpm"
-    if _dsh_pnpm_usable "$_pnpm_fallback"; then
-      PNPM="$_pnpm_fallback"
-      msg2 "系统的 pnpm 不合用（$_pnpm_why），改用隔离版：$PNPM ($("$PNPM" --version))"
-    else
-      error "系统的 pnpm 不合用：$_pnpm_why"
-      error "装一个隔离版后重试（需要 npm；Arch 上 npm 是独立包）：npm i --prefix ~/.local/share/dsh-pnpm-11 pnpm@11.28.5"
-      return 1
-    fi
-  fi
+  local PNPM
+  PNPM="$(_dsh_select_pnpm)" || return 1
 
   # 上游 0.3.0 的 --unsigned 路径不读 .env.linux（localUnsignedPackageEnvironment 直接给出
   # APP_ID=com.deepseek.harness），所以这里不再写发布设置文件。构建期内部的 pnpm 要走镜像源时，
