@@ -28,29 +28,66 @@ if (( ${#patches[@]} == 0 )); then
   exit 1
 fi
 
-rm -rf "$OUT"
-mkdir -p "$OUT"
+# 只更新本脚本生成的文件，保留 makepkg 缓存、构建产物及用户自己的文件。
+marker=".dsh-pkgbuild-dir"
+if [[ -L "${OUT%/}" ]]; then
+  echo "错误：输出目录不能是符号链接：$OUT" >&2
+  exit 1
+fi
+mkdir -p -- "$OUT"
+OUT="$(realpath -e -- "$OUT")"
+if [[ "$OUT" == "$ROOT" || "$OUT" == / || "$ROOT" == "$OUT/"* ]]; then
+  echo "错误：输出目录不能是仓库根目录或上级目录：$OUT" >&2
+  exit 1
+fi
+if [[ ! -f "$OUT/$marker" || -L "$OUT/$marker" ]]; then
+  occupied="$(find "$OUT" -mindepth 1 -maxdepth 1 -printf x -quit)"
+  if [[ -n "$occupied" ]]; then
+    echo "错误：$OUT 非空且没有生成标记，请另选空目录或先移走原目录" >&2
+    exit 1
+  fi
+fi
 
-cp "$ROOT/PKGBUILD" "$OUT/"
+files=("$ROOT/PKGBUILD" "${patches[@]}")
 # install= 通常写成 "$pkgname.install"，所以先把 pkgname 取出来再展开。
 pkgname_parsed="$(sed -n 's/^pkgname=\([^ ]*\)$/\1/p' "$ROOT/PKGBUILD" | head -1)"
 install_name="$(sed -n 's/^install=["'"'"']\{0,1\}\([^"'"'"']*\)["'"'"']\{0,1\}$/\1/p' "$ROOT/PKGBUILD" | head -1)"
 install_name="${install_name//'$pkgname'/$pkgname_parsed}"
 if [[ -n "$install_name" ]]; then
   [[ -f "$ROOT/$install_name" ]] || { echo "找不到 $ROOT/$install_name" >&2; exit 1; }
-  cp "$ROOT/$install_name" "$OUT/"
+  files+=("$ROOT/$install_name")
 fi
-
-# 平铺：makepkg 按 basename 找，子目录不认。
-cp "${patches[@]}" "$OUT/"
 
 # 补丁装不下的本地资产同样按 basename 摊平：assets/ 下的 PNG 全部拷过去，实际用哪一个是
 # PKGBUILD 的 source= 说了算（scripts/apply-patches.sh 的 ASSETS 是同一批资产的另一条路径）。
-shopt -s nullglob
 assets=("$ROOT"/assets/*.png)
-if (( ${#assets[@]} > 0 )); then
-  cp "${assets[@]}" "$OUT/"
-fi
+files+=("${assets[@]}")
+# 清单只记录脚本复制的文件。旧版的空标记没有可追溯的记录，首次升级不猜测。
+manifest="$(mktemp "$OUT/$marker.XXXXXX")"
+trap 'rm -f -- "$manifest"' EXIT
+declare -A current=()
+for file in "${files[@]}"; do
+  name="${file##*/}"
+  cp --remove-destination -T -- "$file" "$OUT/$name"
+  current["$name"]=1
+done
+(
+  cd "$OUT"
+  sha256sum -- "${!current[@]}" > "$manifest"
+  if [[ -f "$marker" ]]; then
+    while read -r hash name; do
+      # 仅清理已退役且内容未变的本地 source。拒绝路径、链接和非托管类型。
+      [[ "$hash" =~ ^[0-9a-f]{64}$ && "$name" =~ ^[[:alnum:]_.+-]+\.(patch|png|install)$ ]] || continue
+      [[ ! -v current[$name] && -f "$name" && ! -L "$name" ]] || continue
+      if [[ "$(sha256sum -- "$name")" == "$hash  $name" ]]; then
+        rm -- "$name"
+      else
+        echo "保留已修改的旧文件：$name" >&2
+      fi
+    done < "$marker"
+  fi
+)
+mv -fT -- "$manifest" "$OUT/$marker"
 
 echo "==> 已摊平 ${#patches[@]} 个补丁、${#assets[@]} 个本地资产到 $OUT"
 

@@ -22,19 +22,11 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 UPSTREAM="$ROOT/upstream"
 
 # 目标架构跟本机走：交叉构建在 prepare 阶段就会失败（要执行目标平台的运行时）。
-case "$(uname -m)" in
-  x86_64)        ARCH=x64 ;;
-  aarch64|arm64) ARCH=arm64 ;;
-  *) echo "错误：不支持的构建机架构 $(uname -m)（只做 x86_64 与 aarch64）" >&2; exit 1 ;;
-esac
+# shellcheck source=scripts/common.sh
+source "$ROOT/scripts/common.sh" || exit 1
+dsh_isolate_home || exit 1
+ARCH="$(dsh_linux_arch)"
 TARGET="linux-$ARCH"
-# 刻意不继承环境里的 DSH_HOME：DSH 会话自身把 DSH_HOME 指向用户真实的 ~/.dsh，直接继承会让
-# 构建往正在使用的数据目录里写东西。要换路径请用 DSH_DESKTOP_LINUX_HOME。
-export DSH_HOME="${DSH_DESKTOP_LINUX_HOME:-/tmp/dsh-desktop-test}"
-if [[ "$DSH_HOME" == "$HOME/.dsh" ]]; then
-  echo "错误：DSH_HOME 不能指向 $HOME/.dsh（正在使用的 dsh 数据目录）" >&2
-  exit 1
-fi
 
 [[ -d "$UPSTREAM/apps/desktop" ]] || { echo "找不到 $UPSTREAM/apps/desktop，先跑 fetch-upstream.sh" >&2; exit 1; }
 
@@ -69,7 +61,7 @@ mkdir -p "$DSH_HOME"
 
 # 原生模块现状（实测）：node-pty 与 sharp 的 linux-x64 / linux-arm64 二进制都随 pnpm install
 # 就位，不需要额外编译。
-if ! find "$UPSTREAM/node_modules" -name 'pty.node' -print -quit 2>/dev/null | grep -q .; then
+if ! find "$UPSTREAM/node_modules" -name 'pty.node' -print -quit 2>/dev/null | grep . >/dev/null; then
   echo "==> 警告：没找到 pty.node" >&2
 fi
 

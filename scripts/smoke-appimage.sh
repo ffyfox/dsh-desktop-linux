@@ -29,13 +29,17 @@ if (( ${#images[@]} != 1 )); then
 fi
 image="$(cd "$(dirname "${images[0]}")" && pwd)/$(basename "${images[0]}")"
 
-work="$(mktemp -d /tmp/dsh-smoke-XXXXXX)"
+work="$(mktemp -d /tmp/dsh-smoke-XXXXXX)" || exit 1
 trap 'rm -rf "$work"' EXIT
 
-echo "== 目标：$image（$LABEL，$(stat -c %s "$image") 字节）=="
+echo "== 目标：$image（$LABEL，$(stat -Lc %s "$image") 字节）=="
 echo "== 解包 =="
 # AppImage 挂载需要 FUSE，CI 里没有；运行时自带的不挂载解包开关就够了。
-( cd "$work" && "$image" --appimage-extract ) >"$work/extract.log" 2>&1
+if ! ( cd "$work" && "$image" --appimage-extract ) >"$work/extract.log" 2>&1; then
+  echo "失败：AppImage 解包失败" >&2
+  sed -n '1,40p' "$work/extract.log" >&2
+  exit 1
+fi
 appdir="$work/squashfs-root"
 if [[ ! -x "$appdir/AppRun" ]]; then
   echo "失败：解包后没有可执行的 AppRun" >&2

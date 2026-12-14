@@ -3,7 +3,7 @@
 # 二进制资产放到上游树里的落点。
 #
 #   ./scripts/apply-patches.sh          # 打补丁 + 放置资产
-#   ./scripts/apply-patches.sh --check  # 只试打补丁，不落盘（资产不动）
+#   ./scripts/apply-patches.sh --check  # 从上游 HEAD 顺序试打，不读写本地改动
 #   ./scripts/apply-patches.sh --revert # 反打补丁 + 撤掉资产
 set -euo pipefail
 
@@ -68,18 +68,25 @@ if [[ "$MODE" == "revert" ]]; then
   exit 0
 fi
 
-for p in "${patches[@]}"; do
-  name="$(basename "$p")"
-  if [[ "$MODE" == "check" ]]; then
-    echo "==> check $name"
-    git -C "$UPSTREAM" apply --check "$p"
-  else
-    echo "==> apply $name"
+# 0017 起的部分上下文来自前序补丁。临时索引逐个累积改动，新对象也只写入临时目录。
+if [[ "$MODE" == "check" ]]; then
+  work="$(mktemp -d /tmp/dsh-patch-check-XXXXXX)"
+  trap 'rm -rf -- "$work"' EXIT
+  objects="$(git -C "$UPSTREAM" rev-parse --path-format=absolute --git-path objects)"
+  export GIT_ALTERNATE_OBJECT_DIRECTORIES="$objects${GIT_ALTERNATE_OBJECT_DIRECTORIES:+:$GIT_ALTERNATE_OBJECT_DIRECTORIES}"
+  export GIT_INDEX_FILE="$work/index" GIT_OBJECT_DIRECTORY="$work/objects"
+  mkdir "$GIT_OBJECT_DIRECTORY"
+  git -C "$UPSTREAM" read-tree HEAD
+  for p in "${patches[@]}"; do
+    echo "==> check $(basename "$p")"
+    git -C "$UPSTREAM" apply --cached "$p"
+  done
+else
+  for p in "${patches[@]}"; do
+    echo "==> apply $(basename "$p")"
     git -C "$UPSTREAM" apply "$p"
-  fi
-done
-
-# 试打不落盘，资产也不动。
-[[ "$MODE" == "check" ]] || place_assets install
+  done
+  place_assets install
+fi
 
 echo "==> 完成（$MODE）"

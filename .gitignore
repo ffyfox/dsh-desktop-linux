@@ -1,5 +1,6 @@
 # 上游检出（由 scripts/fetch-upstream.sh 生成，不入库）
 /upstream/
+/.fetch-upstream-*/
 
 # 构建产物
 dist/

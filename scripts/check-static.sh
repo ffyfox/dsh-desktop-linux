@@ -133,18 +133,26 @@ check_shell_and_shellcheck() {
   local first_line=""
   for f in "${scripts[@]}"; do
     rel="${f#"$ROOT"/}"
+    IFS= read -r first_line < "$f" || first_line=""
+    # 被 source 的库也要跑 bash -n 和 ShellCheck，但不提供命令行入口。
+    if [[ "$first_line" == '# shellcheck shell=bash' ]]; then
+      if [[ -x "$f" ]]; then
+        bad "$rel 是函数库，应移除可执行权限"
+        perm_bad=1
+      fi
+      continue
+    fi
     if [[ ! -x "$f" ]]; then
       bad "$rel 缺少可执行权限（+x）"
       perm_bad=1
     fi
-    IFS= read -r first_line < "$f" || first_line=""
     if [[ "$first_line" != '#!/usr/bin/env bash' ]]; then
       bad "$rel 首行 shebang 应为 #!/usr/bin/env bash（实际：${first_line:-空}）"
       shebang_bad=1
     fi
   done
   if (( ! perm_bad && ! shebang_bad )); then
-    ok "scripts/*.sh 均具备 +x 权限与统一 shebang（${#scripts[@]} 个文件）"
+    ok "Shell 入口和函数库的首行及执行权限正确（${#scripts[@]} 个文件）"
   fi
 
   if command -v shellcheck >/dev/null 2>&1; then

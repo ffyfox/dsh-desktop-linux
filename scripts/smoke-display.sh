@@ -23,7 +23,9 @@ cwd=""
 extra=()
 while (( $# )); do
   case "$1" in
-    --cwd) cwd="${2:-}"; shift 2 ;;
+    --cwd)
+      [[ -n "${2:-}" ]] || { echo "--cwd 缺少目录" >&2; exit 2; }
+      cwd="$2"; shift 2 ;;
     --) shift; extra+=("$@"); break ;;
     *) extra+=("$1"); shift ;;
   esac
@@ -40,7 +42,7 @@ fatal_log='DeepSeek Harness is unavailable|DeepSeek Harness 无法使用|Unhandl
 
 display="${SMOKE_DISPLAY:-:99}"
 out="${SMOKE_OUT:-/tmp/dsh-smoke}"
-work="$(mktemp -d /tmp/dsh-smoke-run-XXXXXX)"
+work="$(mktemp -d /tmp/dsh-smoke-run-XXXXXX)" || exit 1
 mkdir -p "$out" "$work/home/.config" "$work/xdg" "$work/tmp" "$work/dsh"
 app_pid=""
 xvfb_pid=""
@@ -66,28 +68,66 @@ export XDG_RUNTIME_DIR="$work/xdg"
 export TMPDIR="$work/tmp"
 export DSH_HOME="$work/dsh"
 sleep 3
+if ! kill -0 "$xvfb_pid" 2>/dev/null; then
+  echo "失败：无法启动 Xvfb（$display）" >&2
+  exit 1
+fi
 
 echo "== 启动 =="
 ( cd "${cwd:-$PWD}" && exec setsid "$exec_path" --ozone-platform=x11 --no-sandbox --disable-gpu --disable-dev-shm-usage "${extra[@]+${extra[@]}}" ) >"$work/startup.log" 2>&1 &
 app_pid=$!
 
-titles=""
-for _ in $(seq 1 45); do
+# 截图失败不能改变冒烟结果。报错弹窗有时也会先在日志里被发现。
+snapshot() {
+  if command -v import >/dev/null 2>&1 && import -window root "$out/startup-$label.png" 2>/dev/null; then
+    echo "== 截图：$out/startup-$label.png =="
+  fi
+}
+
+check_startup() {
   if ! kill -0 "$app_pid" 2>/dev/null; then
     echo "失败：应用在启动阶段退出" >&2
     sed -n '1,60p' "$work/startup.log" >&2
+    snapshot
     exit 1
   fi
   if grep -qaE "$fatal_log" "$work/startup.log" 2>/dev/null; then
     echo "失败：日志里出现启动失败信息" >&2
     grep -aE "$fatal_log" "$work/startup.log" | head -5 >&2
+    snapshot
     exit 1
   fi
-  found="$(xdotool search --pid "$app_pid" --onlyvisible --name '.' getwindowname 2>/dev/null | sort -u || true)"
-  if [[ -n "$found" ]]; then
-    # 启动失败的对话框和真窗口可能先后出现，多等一会儿再采样一次。
-    sleep 10
-    titles="$(xdotool search --pid "$app_pid" --onlyvisible --name '.' getwindowname 2>/dev/null | sort -u || true)"
+}
+
+window_titles() {
+  xdotool search --all --pid "$app_pid" --onlyvisible --name '.' getwindowname '%@' 2>/dev/null | sort -u
+}
+
+check_titles() {
+  local title
+  for title in "${fatal_titles[@]}"; do
+    if [[ "$1" == *"$title"* ]]; then
+      echo "失败：应用弹出了启动失败对话框（$title）" >&2
+      sed -n '1,60p' "$work/startup.log" >&2
+      snapshot
+      exit 1
+    fi
+  done
+}
+
+titles=""
+for _ in $(seq 1 45); do
+  check_startup
+  titles="$(window_titles)"
+  if [[ -n "$titles" ]]; then
+    check_titles "$titles"
+    # 启动失败对话框可能晚于主窗口，稳定期内继续检查进程、日志和全部标题。
+    for _ in $(seq 1 5); do
+      sleep 2
+      check_startup
+      titles="$(window_titles)"
+      check_titles "$titles"
+    done
     break
   fi
   sleep 2
@@ -95,22 +135,13 @@ done
 
 echo "== 窗口标题 =="
 printf '%s\n' "$titles" | sed 's/^/    /'
-if command -v import >/dev/null 2>&1 && [[ -n "$titles" ]]; then
-  import -window root "$out/startup-$label.png" 2>/dev/null || true
-  echo "== 截图：$out/startup-$label.png =="
-fi
 
-for title in "${fatal_titles[@]}"; do
-  if printf '%s' "$titles" | grep -qF "$title"; then
-    echo "失败：应用弹出了启动失败对话框（$title）" >&2
-    sed -n '1,60p' "$work/startup.log" >&2
-    exit 1
-  fi
-done
 if [[ -z "$titles" ]]; then
   echo "失败：90 秒内没有出现任何窗口" >&2
   sed -n '1,60p' "$work/startup.log" >&2
+  snapshot
   exit 1
 fi
 
+snapshot
 echo "通过：应用启动并开出了窗口"
