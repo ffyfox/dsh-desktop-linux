@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+# shellcheck shell=bash
 # 供本机构建、开发与验证脚本 source。不要继承会话中指向真实数据的 DSH_HOME。
 dsh_isolate_home() {
   local requested="${DSH_DESKTOP_LINUX_HOME-/tmp/dsh-desktop-test}" resolved real_home
