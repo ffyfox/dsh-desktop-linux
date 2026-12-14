@@ -120,12 +120,8 @@ deb / rpm 的 `Maintainer` 与 `Homepage` 由 `build.sh` 导出 `DSH_DESKTOP_LIN
 
 ```bash
 ./scripts/pkgbuild-dir.sh     # 摊平补丁与资源到 ./pkgbuild
-cd pkgbuild && makepkg -Cfsi
+cd pkgbuild && makepkg -si
 ```
-
-首次构建和重新构建都用上面的命令。`-C` 清理构建源码树，`-f` 强制重新打包并覆盖同名旧包。要保留旧包，请先备份。省略 `-f` 时，`makepkg -si` 可能直接安装旧包。
-
-旧版脚本生成的默认目录 `pkgbuild/` 可直接复用。脚本会覆盖同名构建文件，请在仓库根目录修改补丁和资源，并同步更新 `PKGBUILD` 中的 `sha256sums`。
 
 支持 `x86_64` 与 `aarch64`（需在对应架构下原生构建）。
 

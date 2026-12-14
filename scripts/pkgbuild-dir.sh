@@ -28,7 +28,7 @@ if (( ${#patches[@]} == 0 )); then
   exit 1
 fi
 
-# 摊平只更新构建输入。同名旧包由用户运行 makepkg -f 时替换，兼容自定义 PKGDEST。
+# 只在空目录或已识别的构建目录中更新文件。
 marker=".dsh-pkgbuild-dir"
 if [[ -L "${OUT%/}" ]]; then
   echo "错误：输出目录不能是符号链接：$OUT" >&2
@@ -107,7 +107,27 @@ done
 )
 mv -fT -- "$manifest" "$OUT/$marker"
 
+# makepkg -si 遇到同名成品会直接安装。只清理本机当前版本，保留源码包和其他构建。
+version="$(sed -n 's/^pkgver=//p' "$ROOT/PKGBUILD")"
+release="$(sed -n 's/^pkgrel=//p' "$ROOT/PKGBUILD")"
+base="$pkgname_parsed-$version-$release-$(uname -m).pkg.tar"
+if [[ "$base" == */* || -z "$pkgname_parsed" || -z "$version" || -z "$release" ]]; then
+  echo "错误：无法确定当前 Arch 包名，未清理旧包" >&2
+  exit 1
+fi
+for package in "$OUT/$base"{,.zst,.xz,.gz,.bz2,.lz4,.lrz,.lzo,.Z,.lz}; do
+  [[ -f "$package" ]] || continue
+  echo "清理同名旧包：$package"
+  rm -- "$package"
+  if [[ -f "$package.sig" ]]; then
+    rm -- "$package.sig"
+  fi
+done
+
 echo "==> 已摊平 ${#patches[@]} 个补丁、${#assets[@]} 个本地资产到 $OUT"
 
-echo "构建 Arch 包（-C 清理源码树，-f 允许覆盖同名旧包，如需保留请先备份）："
-printf '  cd %q && makepkg -Cfs --nocheck\n' "$OUT"
+echo "若自定义 PKGDEST 且已有同名包，请给 makepkg 加 -f 强制重建。"
+echo "仅构建 Arch 包："
+printf '  cd %q && makepkg -C -s --nocheck\n' "$OUT"
+echo "构建并安装 Arch 包："
+printf '  cd %q && makepkg -si\n' "$OUT"

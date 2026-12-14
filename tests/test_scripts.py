@@ -108,23 +108,36 @@ class ScriptTests(unittest.TestCase):
     def test_flatten_rebuild(self):
         out = self.root / "arch build"
         self.call("scripts/pkgbuild-dir.sh", out)
-        # 修改构建输入但不升版本。摊平只更新输入，覆盖旧包由用户执行 makepkg 时决定。
+        # 修改构建输入但不升版本，makepkg -si 不能再复用同名旧包。
         pkgbuild = self.root / "PKGBUILD"
         pkgbuild.unlink()
         pkgbuild.write_bytes((ROOT / "PKGBUILD").read_bytes() + b"\n# rebuild\n")
         name, version, release = self.call(
             "bash", "-c", 'source PKGBUILD && echo "$pkgname $pkgver $pkgrel"'
         ).split()
-        package = out / f"{name}-{version}-{release}-{platform.machine()}.pkg.tar.zst"
+        arch = platform.machine()
+        other = "aarch64" if arch == "x86_64" else "x86_64"
+        package = out / f"{name}-{version}-{release}-{arch}.pkg.tar.zst"
+        signature = out / f"{package.name}.sig"
+        signature.touch()
+        keep = [out / f"{name}-{version}-{release}-{other}.pkg.tar.zst",
+                out / f"{name}-{version}-{release}0-{arch}.pkg.tar.zst",
+                out / f"other-{version}-{release}-{arch}.pkg.tar.zst",
+                out / f"{package.name}.backup", self.root / package.name]
+        for path in keep:
+            path.write_bytes(b"keep")
         archive = out / f"{name}-{version}.tar.gz"
         package.write_bytes(b"previous build")
         archive.write_bytes(b"cached source")
         output = self.call("scripts/pkgbuild-dir.sh", out)
         self.assertEqual((out / "PKGBUILD").read_bytes(), pkgbuild.read_bytes())
-        self.assertEqual(package.read_bytes(), b"previous build")
+        self.assertFalse(package.exists())
+        self.assertFalse(signature.exists())
+        for path in keep:
+            self.assertEqual(path.read_bytes(), b"keep")
         self.assertEqual(archive.read_bytes(), b"cached source")
         self.assertEqual(shlex.split(output.splitlines()[-1]),
-                         ["cd", str(out), "&&", "makepkg", "-Cfs", "--nocheck"])
+                         ["cd", str(out), "&&", "makepkg", "-si"])
 
     def test_flatten_rejects_unsafe_paths(self):
         alias = self.root / "alias"
