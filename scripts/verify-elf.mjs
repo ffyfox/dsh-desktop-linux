@@ -25,7 +25,11 @@ function inspect(file) {
     closeSync(fd)
   }
   count++
-  const output = execFileSync('readelf', ['--version-info', '--', file], { encoding: 'utf8' })
+  const output = execFileSync('readelf', ['--version-info', '--', file], {
+    encoding: 'utf8',
+    // Node 和 Electron 的版本符号表可能超过默认的 1 MiB。
+    maxBuffer: 32 * 1024 * 1024,
+  })
   const group = relative(root, file).includes('/sherpa-onnx-') ? voice : core
   for (const [, version] of output.matchAll(/\bGLIBC_(\d+(?:\.\d+)+)/g)) {
     if (!group.max || versions.compare(version, group.max) > 0) {

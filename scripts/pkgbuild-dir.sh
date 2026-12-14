@@ -62,10 +62,32 @@ fi
 # PKGBUILD 的 source= 说了算（scripts/apply-patches.sh 的 ASSETS 是同一批资产的另一条路径）。
 assets=("$ROOT"/assets/*.png)
 files+=("${assets[@]}")
+# 清单只记录脚本复制的文件。旧版的空标记没有可追溯的记录，首次升级不猜测。
+manifest="$(mktemp "$OUT/$marker.XXXXXX")"
+trap 'rm -f -- "$manifest"' EXIT
+declare -A current=()
 for file in "${files[@]}"; do
-  cp --remove-destination -T -- "$file" "$OUT/${file##*/}"
+  name="${file##*/}"
+  cp --remove-destination -T -- "$file" "$OUT/$name"
+  current["$name"]=1
 done
-touch "$OUT/$marker"
+(
+  cd "$OUT"
+  sha256sum -- "${!current[@]}" > "$manifest"
+  if [[ -f "$marker" ]]; then
+    while read -r hash name; do
+      # 仅清理已退役且内容未变的本地 source。拒绝路径、链接和非托管类型。
+      [[ "$hash" =~ ^[0-9a-f]{64}$ && "$name" =~ ^[[:alnum:]_.+-]+\.(patch|png|install)$ ]] || continue
+      [[ ! -v current[$name] && -f "$name" && ! -L "$name" ]] || continue
+      if [[ "$(sha256sum -- "$name")" == "$hash  $name" ]]; then
+        rm -- "$name"
+      else
+        echo "保留已修改的旧文件：$name" >&2
+      fi
+    done < "$marker"
+  fi
+)
+mv -fT -- "$manifest" "$OUT/$marker"
 
 echo "==> 已摊平 ${#patches[@]} 个补丁、${#assets[@]} 个本地资产到 $OUT"
 

@@ -28,7 +28,7 @@ jobs:
         run: ./scripts/check-static.sh --require-shellcheck
 
       - name: 打包脚本离线回归测试
-        run: python3 tests/test_scripts.py -v
+        run: python3 -B -m unittest discover -s tests -v
 
       - name: 拉上游并顺序打补丁
         run: |

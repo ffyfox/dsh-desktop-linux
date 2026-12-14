@@ -77,15 +77,24 @@ echo "== 启动 =="
 ( cd "${cwd:-$PWD}" && exec setsid "$exec_path" --ozone-platform=x11 --no-sandbox --disable-gpu --disable-dev-shm-usage "${extra[@]+${extra[@]}}" ) >"$work/startup.log" 2>&1 &
 app_pid=$!
 
+# 截图失败不能改变冒烟结果。报错弹窗有时也会先在日志里被发现。
+snapshot() {
+  if command -v import >/dev/null 2>&1 && import -window root "$out/startup-$label.png" 2>/dev/null; then
+    echo "== 截图：$out/startup-$label.png =="
+  fi
+}
+
 check_startup() {
   if ! kill -0 "$app_pid" 2>/dev/null; then
     echo "失败：应用在启动阶段退出" >&2
     sed -n '1,60p' "$work/startup.log" >&2
+    snapshot
     exit 1
   fi
   if grep -qaE "$fatal_log" "$work/startup.log" 2>/dev/null; then
     echo "失败：日志里出现启动失败信息" >&2
     grep -aE "$fatal_log" "$work/startup.log" | head -5 >&2
+    snapshot
     exit 1
   fi
 }
@@ -100,6 +109,7 @@ check_titles() {
     if [[ "$1" == *"$title"* ]]; then
       echo "失败：应用弹出了启动失败对话框（$title）" >&2
       sed -n '1,60p' "$work/startup.log" >&2
+      snapshot
       exit 1
     fi
   done
@@ -125,15 +135,13 @@ done
 
 echo "== 窗口标题 =="
 printf '%s\n' "$titles" | sed 's/^/    /'
-if command -v import >/dev/null 2>&1 && [[ -n "$titles" ]]; then
-  import -window root "$out/startup-$label.png" 2>/dev/null || true
-  echo "== 截图：$out/startup-$label.png =="
-fi
 
 if [[ -z "$titles" ]]; then
   echo "失败：90 秒内没有出现任何窗口" >&2
   sed -n '1,60p' "$work/startup.log" >&2
+  snapshot
   exit 1
 fi
 
+snapshot
 echo "通过：应用启动并开出了窗口"

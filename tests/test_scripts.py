@@ -38,6 +38,9 @@ class ScriptTests(unittest.TestCase):
                 self.call(*command, success=False, DSH_DESKTOP_LINUX_HOME=path)
         output = self.call(*command, DSH_HOME=str(real), DSH_DESKTOP_LINUX_HOME="test dir")
         self.assertEqual(output.strip(), str(self.root / "test dir"))
+        self.call(*command, success=False, HOME="")
+        self.call("env", "-u", "HOME", *command, success=False)
+        self.call(*command, NODE_OPTIONS="--invalid-option", DSH_DESKTOP_LINUX_HOME="isolated")
 
     def test_flatten(self):
         out = self.root / "out"
@@ -52,6 +55,85 @@ class ScriptTests(unittest.TestCase):
         self.call("scripts/pkgbuild-dir.sh", out)
         self.assertTrue(sentinel.is_file())
         self.assertEqual((out / "PKGBUILD").read_bytes(), (ROOT / "PKGBUILD").read_bytes())
+
+    def test_retired_files(self):
+        patches = self.root / "patches"
+        patches.unlink()
+        patches.mkdir()
+        (patches / "keep.patch").touch()
+        for name in ("old.patch", "edited.patch", "link.patch"):
+            (patches / name).touch()
+        out = self.root / "out"
+        self.call("scripts/pkgbuild-dir.sh", out)
+        for name in ("old.patch", "edited.patch", "link.patch"):
+            (patches / name).unlink()
+        (out / "edited.patch").write_text("local")
+        (out / "link.patch").unlink()
+        (out / "link.patch").symlink_to("keep.patch")
+        (out / "mine.patch").touch()
+        (out / "old.pkg.tar.zst").touch()
+        (out / "src").mkdir()
+        self.call("scripts/pkgbuild-dir.sh", out)
+        self.assertFalse((out / "old.patch").exists())
+        self.assertEqual((out / "edited.patch").read_text(), "local")
+        self.assertTrue((out / "link.patch").is_symlink())
+        for name in ("keep.patch", "mine.patch", "old.pkg.tar.zst", "src"):
+            self.assertTrue((out / name).exists())
+
+    def test_check_patches_in_order(self):
+        self.call("git", "init", "-q", self.upstream)
+        def git(*args):
+            return self.call("git", "-C", self.upstream, *args)
+
+        target = self.upstream / "file"
+        target.write_text("base\n")
+        git("add", "file")
+        git("-c", "user.name=test", "-c", "user.email=test@example.org", "commit", "-qm", "base")
+        patches = self.root / "patches"
+        patches.unlink()
+        patches.mkdir()
+        for i, (old, new) in enumerate([("base", "first"), ("first", "second")]):
+            (patches / f"{i}.patch").write_text(f"--- a/file\n+++ b/file\n@@ -1 +1 @@\n-{old}\n+{new}\n")
+        target.write_text("staged\n")
+        git("add", "file")
+        target.write_text("local\n")
+        objects = self.upstream / ".git/objects"
+        before = set(objects.rglob("*"))
+        self.call("scripts/apply-patches.sh", "--check")
+        (patches / "0.patch").unlink()
+        self.call("scripts/apply-patches.sh", "--check", success=False)
+        self.assertEqual(set(objects.rglob("*")), before)
+        self.assertEqual(git("show", ":file"), "staged\n")
+        self.assertEqual(target.read_text(), "local\n")
+
+    def stub(self, name, body):
+        path = self.root / name
+        path.write_text("#!/bin/bash\n" + body + "\n")
+        path.chmod(0o755)
+        return path
+
+    def test_smoke_fatal_dialog(self):
+        app = self.stub("app", "exec /bin/sleep 20")
+        self.stub("Xvfb", "exec /bin/sleep 20")
+        self.stub("sleep", "exec /bin/sleep 0.05")
+        self.stub("xdotool", """[[ "$*" == *"--all"* && "${!#}" == '%@' ]] || exit 1
+echo Main
+if [[ -e "$SMOKE_OUT/seen" ]]; then echo 'DeepSeek Harness 无法使用'; fi
+touch "$SMOKE_OUT/seen" """)
+        self.stub("import", 'touch "$3"')
+        output = self.call("scripts/smoke-display.sh", app, "test", success=False,
+                           SMOKE_OUT=str(self.root), PATH=f"{self.root}:{os.environ['PATH']}")
+        self.assertIn("应用弹出了启动失败对话框", output)
+        self.assertTrue((self.root / "startup-test.png").is_file())
+
+    def test_large_readelf(self):
+        directory = self.root / "elf"
+        directory.mkdir()
+        (directory / "node").write_bytes(b"\x7fELF\x02\x01" + bytes(12) + b"\x3e\x00")
+        self.stub("readelf", "head -c 1200000 /dev/zero; echo ' GLIBC_2.31'")
+        result = self.call("node", "scripts/verify-elf.mjs", directory, "x64",
+                           PATH=f"{self.root}:{os.environ['PATH']}")
+        self.assertIn("最高 GLIBC 2.31", result)
 
     def test_fetch(self):
         remote = self.root / "repo"
