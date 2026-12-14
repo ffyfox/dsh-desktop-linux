@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # 验证矩阵。逐项检查，失败不中断，最后汇总。
 #
-#   ./scripts/verify.sh             静态部分：只看产物与打包元数据，不启动应用（CI 跑这个）
+#   ./scripts/verify.sh             验证未打包目录和已存在的当前版本安装包
+#   ./scripts/verify.sh --dir       只验证未打包目录，忽略安装包
+#   ./scripts/verify.sh --all       要求当版 AppImage / deb / rpm 各一件（CI）
 #   ./scripts/verify.sh --runtime   额外跑活体矩阵：真的拉起未打包目录，用 DevTools
 #                                   协议读渲染文档，结束时自动收掉
 #
@@ -11,25 +13,26 @@ set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 UPSTREAM="$ROOT/upstream"
-# 刻意不继承环境里的 DSH_HOME：DSH 会话自身把 DSH_HOME 指向用户真实的 ~/.dsh，直接继承会让
-# 构建往正在使用的数据目录里写东西。要换路径请用 DSH_DESKTOP_LINUX_HOME。
-export DSH_HOME="${DSH_DESKTOP_LINUX_HOME:-/tmp/dsh-desktop-test}"
-if [[ "$DSH_HOME" == "$HOME/.dsh" ]]; then
-  echo "错误：DSH_HOME 不能指向 $HOME/.dsh（正在使用的 dsh 数据目录）" >&2
-  exit 1
-fi
+# shellcheck source=scripts/common.sh
+source "$ROOT/scripts/common.sh" || exit 1
+dsh_isolate_home || exit 1
 
 # 目标架构跟本机走：x64 与 arm64 的产物目录、未打包目录名、ELF 机器类型都不同。
-case "$(uname -m)" in
-  x86_64)        TARGET=linux-x64;   UNPACKED_NAME=linux-unpacked;       EXPECTED_ELF='X86-64' ;;
-  aarch64|arm64) TARGET=linux-arm64; UNPACKED_NAME=linux-arm64-unpacked; EXPECTED_ELF='AArch64' ;;
-  *) echo "错误：不支持的验证机架构 $(uname -m)（只做 x86_64 与 aarch64）" >&2; exit 1 ;;
+ARCH="$(dsh_linux_arch)" || exit 1
+TARGET="linux-$ARCH"
+case "$ARCH" in
+  x64)   UNPACKED_NAME=linux-unpacked;       EXPECTED_ELF='X86-64' ;;
+  arm64) UNPACKED_NAME=linux-arm64-unpacked; EXPECTED_ELF='AArch64' ;;
 esac
 
+MODE=auto
 RUNTIME=0
 for arg in "$@"; do
   case "$arg" in
     --runtime) RUNTIME=1 ;;
+    --dir|--all)
+      [[ "$MODE" == auto ]] || { echo "只能指定一种产物验证模式" >&2; exit 2; }
+      MODE="${arg#--}" ;;
     *) echo "未知参数：$arg" >&2; exit 2 ;;
   esac
 done
@@ -40,12 +43,6 @@ bad()  { echo "  [FAIL] $1"; fail=$((fail+1)); }
 skip() { echo "  [SKIP] $1"; skipped=$((skipped+1)); }
 # 断言一个字符串包含另一段文本；$3 是给人看的说明。
 has()  { if [[ "$1" == *"$2"* ]]; then ok "$3"; else bad "$3（期望包含：$2）"; fi; }
-
-# ELF 机器类型与最高 GLIBC 符号版本。arm64 构建最容易犯的错是「箱子里装的是 x64 零件」，
-# GLIBC 门禁则防止构建期现场编译把最低系统要求悄悄抬高（核心 2.31 / 可选语音 2.32）。
-elf_machine() { readelf -h "$1" 2>/dev/null | sed -n 's/^ *Machine: *//p' | head -1; }
-max_glibc() { readelf --version-info "$1" 2>/dev/null | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1; }
-version_gt() { [[ "$1" != "$2" && "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -1)" == "$1" ]]; }
 
 # 会话总线上已注册的 StatusNotifierItem，每行一个 "<bus>/<path>"。
 #
@@ -111,7 +108,7 @@ desktop_host_port() {
     is_app_descendant "$p" || continue
     while read -r addr; do
       port="${addr##*:}"
-      if [[ -n "${APP_PID:-}" ]] && ss -ltnpH 2>/dev/null | grep -qE "127\.0\.0\.1:${port}[^0-9].*pid=$APP_PID,"; then
+      if [[ -n "${APP_PID:-}" ]] && ss -ltnpH 2>/dev/null | grep -E "127\.0\.0\.1:${port}[^0-9].*pid=$APP_PID," >/dev/null; then
         continue
       fi
       printf '%s' "$port"; return 0
@@ -166,73 +163,57 @@ for id in "${!PATCH_COVERAGE[@]}"; do
 done
 
 echo "== 1. 产物存在 =="
-mapfile -t artifacts < <(find "$OUT" -maxdepth 1 \
-  \( -name '*.AppImage' -o -name '*.deb' -o -name '*.rpm' \) 2>/dev/null)
-# 只有版本与当前基线一致、或版本取不出来的产物才算「这次要验的」；旧版本记下来给后面跳过。
 fresh_artifacts=()
-if (( ${#artifacts[@]} > 0 )); then
+if [[ "$MODE" != dir ]]; then
+  shopt -s nullglob
+  artifacts=("$OUT"/*.AppImage "$OUT"/*.deb "$OUT"/*.rpm)
+  declare -A seen=()
   for a in "${artifacts[@]}"; do
-    a_version="$(artifact_version "$a")"
-    if [[ "$a_version" == "$EXPECTED_VERSION" ]]; then
-      ok "$(basename "$a") ($(du -h "$a" | cut -f1))"
-      # 架构标记必须与本次目标一致：arm64 机器上误用 x64 脚本时，这里先拦住。
-      case "$TARGET" in
-        linux-x64)   [[ "$(basename "$a")" == *-linux-x86_64-* || "$(basename "$a")" == *-linux-amd64-* ]] && arch_ok=1 || arch_ok=0 ;;
-        linux-arm64) [[ "$(basename "$a")" == *-linux-arm64-* || "$(basename "$a")" == *-linux-aarch64-* ]] && arch_ok=1 || arch_ok=0 ;;
-      esac
-      if (( arch_ok )); then
-        ok "$(basename "$a") 的架构标记与 $TARGET 一致"
-      else
-        bad "$(basename "$a") 的架构标记与 $TARGET 不一致"
-      fi
-      fresh_artifacts+=("$a")
-    elif [[ -z "$a_version" ]]; then
-      bad "$(basename "$a") 的文件名里读不出版本，无法确认它属于当前基线 $EXPECTED_VERSION"
+    name="${a##*/}"
+    version="$(artifact_version "$a")"
+    if [[ -z "$version" ]]; then
+      bad "$name 的文件名里读不出版本"
+      continue
+    elif [[ "$version" != "$EXPECTED_VERSION" ]]; then
+      skip "$name 属于其他版本（当前基线 $EXPECTED_VERSION）"
+      continue
+    fi
+    format="${name##*.}"
+    case "$ARCH/$format" in
+      x64/deb)   suffix=amd64 ;;
+      x64/*)     suffix=x86_64 ;;
+      arm64/rpm) suffix=aarch64 ;;
+      arm64/*)   suffix=arm64 ;;
+    esac
+    if [[ "$name" != "deepseek-harness-$EXPECTED_VERSION-linux-$suffix-unsigned.$format" ]]; then
+      bad "$name 的架构标记与 $TARGET 的 $format 不一致"
+    elif [[ ! -f "$a" || ! -s "$a" ]]; then
+      bad "$name 不是非空的安装包文件"
     else
-      skip "$(basename "$a") 是 $a_version 的旧产物（当前基线 $EXPECTED_VERSION），跳过；要验它先跑 build.sh --all"
+      ok "$name ($(du -h "$a" | cut -f1))"
+      fresh_artifacts+=("$a")
+      seen[$format]=1
     fi
   done
-else
-  bad "没找到 AppImage/deb/rpm 产物（$OUT）"
+  if [[ "$MODE" == all ]]; then
+    for format in AppImage deb rpm; do
+      [[ -n "${seen[$format]:-}" ]] || bad "缺少 $EXPECTED_VERSION 的 $format"
+    done
+  fi
 fi
 
 echo "== 2. 未打包目录 =="
-if [[ -x "$UNPACKED/deepseek-harness" ]]; then
+if [[ -f "$UNPACKED/deepseek-harness" && -x "$UNPACKED/deepseek-harness" ]]; then
   ok "$UNPACKED_NAME/deepseek-harness"
   if command -v readelf >/dev/null 2>&1; then
-    machine="$(elf_machine "$UNPACKED/deepseek-harness")"
-    if [[ "$machine" == *"$EXPECTED_ELF"* ]]; then
-      ok "未打包目录的 ELF 架构是 $EXPECTED_ELF"
+    if LC_ALL=C readelf -h "$UNPACKED/deepseek-harness" | grep -E "Machine:.*$EXPECTED_ELF" >/dev/null \
+      && "$NODE" "$ROOT/scripts/verify-elf.mjs" "$UNPACKED" "$ARCH"; then
+      ok "未打包目录的 ELF 架构和 GLIBC 上限符合要求"
     else
-      bad "未打包目录的 ELF 架构不是 $EXPECTED_ELF（readelf: ${machine:-空}）——构建机与目标架构不一致？"
-    fi
-
-    core_max=''; core_worst=''; voice_max=''; voice_worst=''
-    while IFS= read -r bin; do
-      [[ -f "$bin" ]] || continue
-      g="$(max_glibc "$bin")"; g="${g#GLIBC_}"
-      [[ -n "$g" ]] || continue
-      if [[ "$bin" == *'/sherpa-onnx-'* ]]; then
-        if [[ -z "$voice_max" ]] || version_gt "$g" "$voice_max"; then voice_max="$g"; voice_worst="$bin"; fi
-      else
-        if [[ -z "$core_max" ]] || version_gt "$g" "$core_max"; then core_max="$g"; core_worst="$bin"; fi
-      fi
-    done < <({ printf '%s\n' "$UNPACKED/deepseek-harness" "$PRIMARY_NODE"
-               find "$UNPACKED/resources" -type f \( -name '*.node' -o -name 'landlock-run' -o -path '*/python/bin/python3.*' \) 2>/dev/null; })
-    if [[ -n "$core_max" ]] && version_gt "$core_max" 2.31; then
-      bad "核心二进制的最高 GLIBC 要求是 $core_max（超过 2.31）：$core_worst"
-    else
-      ok "核心二进制的最高 GLIBC 要求是 ${core_max:-未知}（≤ 2.31）"
-    fi
-    if [[ -n "$voice_max" ]] && version_gt "$voice_max" 2.32; then
-      bad "语音包（可选）的最高 GLIBC 要求是 $voice_max（超过 2.32）：$voice_worst"
-    elif [[ -n "$voice_max" ]]; then
-      ok "语音包（可选）的最高 GLIBC 要求是 $voice_max（≤ 2.32）"
-    else
-      skip "产物里没有 sherpa-onnx 语音包，跳过可选语音的 GLIBC 检查"
+      bad "未打包目录的 ELF 校验失败（目标 $TARGET）"
     fi
   else
-    skip "没有 readelf，跳过 ELF 架构与 GLIBC 上限检查"
+    bad "没有 readelf，无法检查 ELF 架构与 GLIBC 上限"
   fi
   # 未打包目录是不是当前基线打出来的：打包后的 package.json 版本就是上游版本。
   if [[ -n "$NODE" && -f "$UNPACKED/resources/app/package.json" ]]; then
@@ -243,7 +224,7 @@ if [[ -x "$UNPACKED/deepseek-harness" ]]; then
       bad "$UNPACKED_NAME 是 $unpacked_version 的产物（当前基线 $EXPECTED_VERSION）——先重跑 build.sh --dir"
     fi
   else
-    skip "读不到 $UNPACKED_NAME/resources/app/package.json 的版本"
+    bad "读不到 $UNPACKED_NAME/resources/app/package.json 的版本"
   fi
   # 真 Node 读不了 asar，Linux 上 dsh 必须是一棵真目录树。
   if [[ -d "$APPDSH/node_modules" ]]; then
@@ -282,7 +263,7 @@ if [[ -x "$UNPACKED/deepseek-harness" ]]; then
         bad "shim 转发到 primary-runtime 的 node 失败"
       fi
     else
-      skip "没有 $PRIMARY_NODE，跳过 shim 转发断言"
+      bad "缺少可执行的 $PRIMARY_NODE"
     fi
   else
     bad "runtime/bin/node 缺失或不可执行——0008 的 shim 没被打进产物"
@@ -309,7 +290,7 @@ if [[ -x "$UNPACKED/deepseek-harness" ]]; then
   cli_mgr="$UNPACKED/resources/runtime/cli/command-manager.js"
   if [[ -x "$cli_bin" ]]; then
     ok "resources/runtime/cli/bin/dsh 存在且可执行"
-    cli_probe="$(mktemp -d '/tmp/dsh cli probe XXXXXX')"
+    cli_probe="$(mktemp -d '/tmp/dsh cli probe XXXXXX')" || exit 1
     ln -s "$cli_bin" "$cli_probe/link-1"
     ln -s "$cli_probe/link-1" "$cli_probe/dsh"
     cli_ver="$(env -u ELECTRON_RUN_AS_NODE DSH_HOME="$cli_probe/home" "$cli_probe/dsh" --version 2>/dev/null || true)"
@@ -346,22 +327,27 @@ if [[ -x "$UNPACKED/deepseek-harness" ]]; then
     bad "Linux 产物意外带入了 command-path.ps1"
   fi
 else
-  skip "$UNPACKED_NAME 不存在（还没跑 build.sh --dir）"
+  bad "$UNPACKED_NAME/deepseek-harness 缺失或不可执行"
 fi
 
 echo "== 3. 原生模块 =="
-for mod in pty.node; do
-  if find "$UPSTREAM/node_modules" -name "$mod" -print -quit 2>/dev/null | grep -q .; then
-    ok "$mod 已构建"
+# x64 和 arm64 的 sharp 布局不同，直接让随包 Node 从产物内加载，
+# 避免向上查找到 upstream/node_modules 中的开发依赖。
+for mod in node-pty sharp; do
+  if [[ -x "$PRIMARY_NODE" ]] && env -u NODE_OPTIONS -u NODE_PATH "$PRIMARY_NODE" -e '
+    const path = require("node:path")
+    const base = require("node:fs").realpathSync(process.argv[1])
+    const entry = path.join(base, "node_modules", process.argv[2])
+    require(entry)
+    const loaded = Object.keys(require.cache).some(p =>
+      p.startsWith(base + path.sep) && p.endsWith(".node"))
+    if (!loaded) process.exit(1)
+  ' "$APPDSH" "$mod"; then
+    ok "随包 Node 成功加载产物中的 $mod 原生模块"
   else
-    bad "$mod 缺失（node-pty 在 Linux 上无 prebuild）"
+    bad "随包 Node 无法加载产物中的 $mod 原生模块"
   fi
 done
-if find "$UPSTREAM/node_modules" -path '*sharp*' -name '*.node' -print -quit 2>/dev/null | grep -q .; then
-  ok "sharp 原生模块已构建"
-else
-  bad "sharp 原生模块缺失"
-fi
 
 echo "== 4. 打包元数据 =="
 # .desktop 决定三件事：菜单项、窗口与任务的关联（StartupWMClass）、以及 dsh:// 的处理者（MimeType）。
@@ -371,25 +357,26 @@ if (( ${#fresh_artifacts[@]} > 0 )); then
   for a in "${fresh_artifacts[@]}"; do [[ "$a" == *.AppImage ]] && { appimage="$a"; break; }; done
 fi
 if [[ -n "$appimage" ]]; then
-  extract="$(mktemp -d)"
-  ( cd "$extract" && "$appimage" --appimage-extract '*.desktop' >/dev/null 2>&1 )
-  desktop="$(find "$extract" -name '*.desktop' -print -quit 2>/dev/null)"
-  if [[ -n "$desktop" ]]; then
+  extract="$(mktemp -d)" || exit 1
+  if ( cd "$extract" && "$appimage" --appimage-extract '*.desktop' >/dev/null 2>&1 ) \
+    && desktop="$(find "$extract" -type f -name '*.desktop' -print -quit)" && [[ -n "$desktop" ]]; then
     body="$(cat "$desktop")"
     has "$body" 'MimeType=x-scheme-handler/dsh;' 'AppImage 的 .desktop 注册了 dsh:// 处理者'
     has "$body" 'StartupWMClass=deepseek-harness' 'AppImage 的 .desktop 声明了 StartupWMClass'
     # AppRun 自己会探测 user namespace；写死 --no-sandbox 会让菜单启动的每一次都没有沙箱。
     exec_line="$(grep -m1 '^Exec=' "$desktop" || true)"
-    if [[ "$exec_line" == *'--no-sandbox'* ]]; then
+    if [[ -z "${exec_line#Exec=}" ]]; then
+      bad "AppImage 的 .desktop 缺少启动命令"
+    elif [[ "$exec_line" == *'--no-sandbox'* ]]; then
       bad "AppImage 的 Exec 写死了 --no-sandbox：$exec_line"
     else
       ok "AppImage 的 Exec 没有写死 --no-sandbox（$exec_line）"
     fi
   else
-    skip "没能从 AppImage 里取出 .desktop"
+    bad "没能从 AppImage 里取出 .desktop"
   fi
   rm -rf "$extract"
-else
+elif [[ "$MODE" != dir ]]; then
   skip "没有当前基线（$EXPECTED_VERSION）的 AppImage，跳过 .desktop 检查"
 fi
 
@@ -508,7 +495,7 @@ if (( RUNTIME )); then
     skip "没有显示器（WAYLAND_DISPLAY 与 DISPLAY 都为空）"
   else
     APP="$UNPACKED/deepseek-harness"
-    LIVE="$(mktemp -d /tmp/dsh-verify-live-XXXXXX)"
+    LIVE="$(mktemp -d /tmp/dsh-verify-live-XXXXXX)" || exit 1
     CDP_PORT=9223
 
     # 已经有别的桌面端在跑不再是障碍。Electron 的单实例锁（apps/desktop/src/single-instance.ts）
@@ -647,7 +634,7 @@ CDP
         # 0017：独立 Node 的 Host 没有 process.resourcesPath，壳通过 DSH_DESKTOP_RESOURCES_PATH
         # 把安装树的 resources 根传下去。直接读 /proc/<pid>/environ，不依赖 UI 行为。
         if tr '\0' '\n' <"/proc/$host_pid/environ" 2>/dev/null \
-             | grep -qxF "DSH_DESKTOP_RESOURCES_PATH=$UNPACKED/resources"; then
+             | grep -xF "DSH_DESKTOP_RESOURCES_PATH=$UNPACKED/resources" >/dev/null; then
           ok "0017：Host 收到了安装树的 resources 根"
         else
           bad "0017：Host 环境里没有 DSH_DESKTOP_RESOURCES_PATH=$UNPACKED/resources"
@@ -693,7 +680,7 @@ CDP
             bus="${item%%/*}"; item_path="/${item#*/}"
             dbus-send --session --print-reply --dest="$bus" "$item_path" \
               org.freedesktop.DBus.Properties.Get string:org.kde.StatusNotifierItem string:ToolTip 2>/dev/null \
-              | grep -q 'DeepSeek Harness' || continue
+              | grep -F 'DeepSeek Harness' >/dev/null || continue
             # 回复里印的是 `variant object path "/com/canonical/dbusmenu"`，不是调用时那种 objectpath。
             menu_path="$(dbus-send --session --print-reply --dest="$bus" "$item_path" \
               org.freedesktop.DBus.Properties.Get string:org.kde.StatusNotifierItem string:Menu 2>/dev/null \
@@ -748,8 +735,11 @@ CDP
       if [[ -x "$PRIMARY_NODE" && -f "$CLI" ]]; then
         desktop_before="$(find "$LIVE/profiles/desktop" -type f -exec sha256sum {} \; 2>/dev/null | sort)"
         DSH_HOME="$LIVE" "$PRIMARY_NODE" "$CLI" --profile web --dump-config >/dev/null 2>&1
+        cli_rc=$?
         desktop_after="$(find "$LIVE/profiles/desktop" -type f -exec sha256sum {} \; 2>/dev/null | sort)"
-        if [[ -n "$desktop_before" && "$desktop_before" == "$desktop_after" ]]; then
+        if (( cli_rc != 0 )); then
+          bad "CLI --profile web --dump-config 失败（exit $cli_rc）"
+        elif [[ -n "$desktop_before" && "$desktop_before" == "$desktop_after" ]]; then
           ok 'CLI 在同一根上跑完，profiles/desktop 逐字节未变'
         else
           bad 'CLI 动了 profiles/desktop'
@@ -781,7 +771,7 @@ else
 fi
 
 echo "== 7. 端口不冲突 =="
-if ss -ltnp 2>/dev/null | grep -q ':3080'; then
+if ss -ltnp 2>/dev/null | grep -E ':3080[[:space:]]' >/dev/null; then
   ok "3080 上的 web GUI 未受影响"
 else
   skip "3080 没在监听"

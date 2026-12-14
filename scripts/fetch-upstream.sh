@@ -77,39 +77,64 @@ fi
 verify_head_commit() {
   [[ -n "$EXPECTED_COMMIT" ]] || return 0
   local actual
-  actual="$(git -C "$DEST" rev-parse HEAD)"
+  actual="$(git -C "$1" rev-parse HEAD)"
   if [[ "$actual" != "$EXPECTED_COMMIT" ]]; then
-    echo "错误：$DEST 的 HEAD ($actual) 与期望提交 ($EXPECTED_COMMIT) 不一致（ref=$REF）" >&2
+    echo "错误：$1 的 HEAD ($actual) 与期望提交 ($EXPECTED_COMMIT) 不一致（ref=$REF）" >&2
     return 1
   fi
   echo "==> commit 校验通过：$actual"
 }
 
-if [[ -d "$DEST/.git" ]]; then
-  if [[ "${REFRESH:-0}" == "1" ]]; then
-    echo "==> 已存在 $DEST，REFRESH=1，重新拉取 $REF"
-    rm -rf "$DEST"
-  else
+# 不接管非本脚本布局的目录（包括 git worktree 和符号链接）。
+refresh=0
+if [[ -L "$DEST" || ( -e "$DEST" && ! -d "$DEST" ) ]]; then
+  echo "错误：$DEST 不是普通目录" >&2
+  exit 1
+elif [[ -d "$DEST/.git" && ! -L "$DEST/.git" ]]; then
+  if [[ "${REFRESH:-0}" != 1 ]]; then
     echo "==> $DEST 已存在，跳过（要重拉用 REFRESH=1）"
     git -C "$DEST" log --oneline -1
-    if ! verify_head_commit; then
+    if ! verify_head_commit "$DEST"; then
       echo "提示：本地 $DEST 可能停在旧版本，重拉请运行 REFRESH=1 $0" >&2
       exit 1
     fi
     exit 0
   fi
+  git -C "$DEST" rev-parse --verify HEAD >/dev/null
+  refresh=1
+elif [[ -d "$DEST" && -n "$(find "$DEST" -mindepth 1 -maxdepth 1 -printf x -quit)" ]]; then
+  echo "错误：$DEST 非空且不是独立的上游检出，已保留原目录" >&2
+  exit 1
 fi
 
+# 两次 clone 分别使用全新的路径。网络、检出或校验失败都不碰已有工作树。
+work="$(mktemp -d "$ROOT/.fetch-upstream-XXXXXX")"
+cleanup() {
+  if [[ -e "$work/previous" ]]; then
+    echo "旧上游树保留在 $work/previous" >&2
+  else
+    rm -rf -- "$work"
+  fi
+}
+trap cleanup EXIT
 echo "==> clone $REPO_URL @ $REF"
-# 默认浅克隆；指定 tag 时也先浅克隆，失败再回退全量
-if ! git clone --depth 1 --branch "$REF" -- "$REPO_URL" "$DEST" 2>/dev/null; then
+repo="$work/shallow"
+if ! git clone --depth 1 --branch "$REF" -- "$REPO_URL" "$repo" 2>/dev/null; then
   echo "==> 浅克隆 $REF 失败（可能是非分支 ref），回退全量克隆"
-  rm -rf "$DEST"
-  git clone -- "$REPO_URL" "$DEST"
-  git -C "$DEST" checkout --detach "$REF" 2>/dev/null || git -C "$DEST" checkout --detach "origin/$REF"
+  repo="$work/full"
+  git clone -- "$REPO_URL" "$repo"
+  git -C "$repo" checkout --detach "$REF" 2>/dev/null || git -C "$repo" checkout --detach "origin/$REF"
 fi
+verify_head_commit "$repo"
 
-verify_head_commit
+if (( refresh )); then
+  mv -T -- "$DEST" "$work/previous"
+fi
+if ! mv -T -- "$repo" "$DEST"; then
+  if (( refresh )); then mv -T -- "$work/previous" "$DEST"; fi
+  exit 1
+fi
+if (( refresh )); then rm -rf -- "$work/previous"; fi
 
 echo "==> 完成"
 git -C "$DEST" log --oneline -1

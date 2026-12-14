@@ -186,16 +186,12 @@ jobs:
       - name: 隔离 dsh 数据目录
         run: echo "DSH_DESKTOP_LINUX_HOME=$RUNNER_TEMP/dsh-desktop-test" >> "$GITHUB_ENV"
 
-      # --all = AppImage + deb + rpm，build.sh 内部会把 DSH_DESKTOP_TARGET_FORMATS 设成
-      # "AppImage,deb,rpm"。deb/rpm 的 maintainer/homepage 只能来自 apps/desktop/.env.linux
-      # （上游刻意忽略环境里的 DSH_DESKTOP_LINUX_*，见 desktop-package-environment.mjs 的
-      # AMBIENT_RELEASE_SETTING），build.sh 首次运行会从 .env.linux.example 生成，里面带着
-      # 本仓库的 maintainer 与上游 homepage。
+      # build.sh 通过环境变量提供 deb/rpm 的 maintainer 和 homepage。
       - name: 构建（AppImage + deb + rpm）
         run: ./scripts/build.sh --all
 
       - name: 验证
-        run: ./scripts/verify.sh
+        run: ./scripts/verify.sh --all
 
       # 仅作本 job 冒烟前后的卫生检查；正式构建溯源摘要由独立的 attest job 下载产物后重新计算。
       - name: 校验产物数量并记录校验和（冒烟前）

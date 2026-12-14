@@ -24,8 +24,7 @@ hunk 一起带进来。
 的 `SidebarRoot.tsx` / `SidebarRoot.module.css` / `tests/sidebar-root.client.spec.tsx`，以及 `ui-plugin-manager` / `ui-schedule` 的两个页面样式表
 `src/client/PluginManagerPage.module.css` / `src/client/TaskManagerPage.module.css`），
 其中 4 个是新增文件。`0019` 共用 `src/main.ts`、`src/preload-windows.ts`、`src/welcome-window.ts`、`tests/main-startup.spec.ts`、
-`tests/preload-windows.client.spec.ts`、`tests/welcome-window.spec.ts` 与 `packages/client/ui-sidebar/src/client/SidebarRoot.module.css`，同样依赖于前序补丁落位；`0020` 共用 `scripts/prepare-runtime.ts`、`src/main.ts` 与 `tests/main-startup.spec.ts`，同样依赖于前序补丁落位。因此 `apply-patches.sh --check` 对干净树只会让
-`0001`–`0016` 逐个通过，全套验证需走顺序 `git apply` 与 `patch -Np1`。
+`tests/preload-windows.client.spec.ts`、`tests/welcome-window.spec.ts` 与 `packages/client/ui-sidebar/src/client/SidebarRoot.module.css`，同样依赖于前序补丁落位；`0020` 共用 `scripts/prepare-runtime.ts`、`src/main.ts` 与 `tests/main-startup.spec.ts`，同样依赖于前序补丁落位。`apply-patches.sh --check` 从上游 HEAD 建立临时索引，按编号顺序试打整套补丁，不读取工作树改动。双路线验证仍走 `check-static.sh --with-upstream`。
 
 已验证（0.3.0-rc.1）：相对 `0.3.0-alpha.1` 共 21 笔提交、693 个文件变更（其中 `package.json` 470 个、整包移除实验插件 `client-ui-rewind` 31 个，真实源码约 195 个；核心变化：CUA 动画与权限设置拆分、app-cast 预览窗按会话记忆关闭、会话面板活动项操作槽、移除实验性 rewind 插件；Node 门槛 `^24.22.3 || >=26.13.1`、pnpm `11.28.5`、Electron `44.11.5`、`primary-runtime` Node `24.22.3` 均未变）。17 个补丁中 15 个逐字节未变，`0006`/`0019` 仅 `index` 行的 blob 哈希随上游改动更新（hunk 内容零变化）；无补丁冲突、退役或新增。
 `0001`–`0016` 在干净树独立 `git apply --check` 全过（`0017` 起依赖前序补丁，见上）。17 个补丁按序打在完整的上游 release 源码包（tag `dsh-v0.3.0-rc.1`）与隔离重生树上，`patch -Np1 --fuzz=0`（makepkg 的 `prepare()`）与 `git apply`（`apply-patches.sh` / CI）均干净通过且两条路线与重生树逐字节一致（除 GNU patch 留下的 `.orig` 备份）；`makepkg --verifysource` 校验 19 项 source 全部通过。

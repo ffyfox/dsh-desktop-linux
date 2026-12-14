@@ -58,7 +58,7 @@
 ./scripts/apply-patches.sh           # 打补丁 + 把托盘 PNG 放进源码树
 pnpm install --frozen-lockfile       # 在 upstream/ 里跑
 ./scripts/build.sh --all             # AppImage + deb + rpm
-./scripts/verify.sh                  # 静态检查 + 活体矩阵
+./scripts/verify.sh --all --runtime  # 当版三种格式 + 活体矩阵
 ```
 
 - **数据目录是隔离的**：用 `DSH_DESKTOP_LINUX_HOME`（默认 `/tmp/dsh-desktop-test`）。

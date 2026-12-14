@@ -94,10 +94,12 @@ cd dsh-desktop-linux
 ./scripts/apply-patches.sh                    # 打补丁并放置资源
 pnpm --dir upstream install --frozen-lockfile # 安装上游工作区依赖
 ./scripts/build.sh --all                      # AppImage + deb + rpm
-./scripts/verify.sh --runtime                 # 验证矩阵
+./scripts/verify.sh --all --runtime           # 验证矩阵
 ```
 
 `build.sh` 参数：`--dir`（仅生成未打包目录，调试最快）、`--appimage`（默认）、`--deb`、`--rpm`、`--all`。耗时大头在前面的编译与运行时准备，需要多种格式时建议用 `--all` 一次跑完。
+
+`verify.sh` 需要 `readelf`（binutils）。默认检查未打包目录和已有的当版安装包。`--dir` 只验未打包目录，`--all` 要求当版三种格式齐全。加 `--runtime` 可在桌面环境中启动应用验证。
 
 产物落在 `upstream/apps/desktop/.desktop-build/targets/linux-x64/unsigned-artifacts/`（arm64 机器上是 `targets/linux-arm64/…`；`build.sh` 按 `uname -m` 自动选目标，不支持交叉构建）。
 
@@ -120,6 +122,8 @@ deb / rpm 的 `Maintainer` 与 `Homepage` 由 `build.sh` 导出 `DSH_DESKTOP_LIN
 ./scripts/pkgbuild-dir.sh     # 摊平补丁与资源到 ./pkgbuild
 cd pkgbuild && makepkg -si
 ```
+
+若 `pkgbuild/` 由旧版脚本生成，请先移走该目录。新版脚本再次运行时会保留构建产物和缓存。
 
 支持 `x86_64` 与 `aarch64`（需在对应架构下原生构建）。
 
@@ -168,7 +172,6 @@ cd pkgbuild && makepkg -si
 - **没有自动更新。** 上游更新通道仅面向 Windows 与 macOS，Linux 版不嵌入更新策略、不会自动更新。
 - **AppImage 不提供「管理 dsh 命令…」入口。** AppImage 每次运行挂载在临时目录，无法持久化命令链接；如需终端命令，请使用 deb / rpm / Arch 包，或自行安装官方 CLI。
 - **不签名。** 产物是 unsigned 构建；Release 附带 `SHA256SUMS` 与 GitHub 构建溯源校验。
-- **Platform 侧会把 Linux 客户端认成 macOS。** 上游客户端身份映射为 `platform === 'win32' ? 'desktop-win' : 'desktop-mac'`，Linux 落到 `desktop-mac`（同一请求里的 `device_model` 仍为 `linux-x64` 或 `linux-arm64`）。
 
 ## 许可
 

@@ -27,9 +27,14 @@ jobs:
       - name: 本地静态检查（语法 / PKGBUILD / 补丁登记 / 文档 / Workflow / ShellCheck）
         run: ./scripts/check-static.sh --require-shellcheck
 
+      - name: 打包脚本离线回归测试
+        run: python3 tests/test_scripts.py -v
+
       - name: 拉上游并顺序打补丁
         run: |
           ./scripts/fetch-upstream.sh
+          ./scripts/apply-patches.sh --check
+          test -z "$(git -C upstream status --porcelain)"
           ./scripts/apply-patches.sh
 
       - name: 双路线补丁一致性与上游源码包校验
