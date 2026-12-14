@@ -12,17 +12,17 @@
 # 而不是 makepkg 那个起始目录变量名——写了字面量就会被报成 "File referenced in ..."，
 # 让 namcap 出假阳性。精确写法见 scripts/pkgbuild-dir.sh 的注释。
 #
-# 硬性前提：pnpm 11.x。仓库声明 packageManager: pnpm@11.28.5，pnpm 11 会自己切到该版本；
+# 硬性前提：pnpm 11.x。pnpm 11 会按上游 packageManager 自动切换版本；
 # pnpm 9 会报 ERR_PNPM_LOCKFILE_CONFIG_MISMATCH。
 
 pkgname=dsh-desktop-linux
 pkgver=0.3.0rc1
 pkgrel=1
-_pnpm_version='11.28.5'
 _tag='dsh-v0.3.0-rc.1'
 _commit='bb6cdc38265d7e445b9ae6e18ff025cc918a9b87'
 # GitHub 源码包的顶层目录名 = <repo>-<tag>，tag 自带的 "v" 不剥（实测 dsh-v0.2.1-alpha.2）
 _srcdirname="deepseek-harness-$_tag"
+_pnpm_version='11.28.5'
 
 pkgdesc='Official DeepSeek Harness desktop application (Electron shell around a bundled dsh runtime)'
 # 两个架构都出，但都必须在各自的机器上原生打：package-target 的宿主守卫要求宿主架构 == 目标
