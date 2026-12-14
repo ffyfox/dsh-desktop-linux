@@ -158,11 +158,11 @@ check_shell_and_shellcheck() {
 
   if command -v shellcheck >/dev/null 2>&1; then
     local sc_out sc_rc=0
-    sc_out="$(cd "$ROOT" && shellcheck -S error -x scripts/*.sh 2>&1)" || sc_rc=$?
+    sc_out="$(cd "$ROOT" && shellcheck -S warning -x scripts/*.sh 2>&1)" || sc_rc=$?
     if (( sc_rc == 0 )); then
-      ok "shellcheck -S error 通过（${#scripts[@]} 个脚本）"
+      ok "shellcheck -S warning 通过（${#scripts[@]} 个脚本）"
     else
-      bad "shellcheck -S error 检查失败："
+      bad "shellcheck -S warning 检查失败："
       printf '%s\n' "$sc_out" | head -n 40 | sed 's/^/         /'
     fi
   elif (( REQUIRE_SHELLCHECK )); then
