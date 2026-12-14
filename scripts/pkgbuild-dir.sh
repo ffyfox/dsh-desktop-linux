@@ -28,7 +28,7 @@ if (( ${#patches[@]} == 0 )); then
   exit 1
 fi
 
-# 只更新本脚本生成的文件，保留 makepkg 缓存、构建产物及用户自己的文件。
+# 摊平只更新构建输入。同名旧包由用户运行 makepkg -f 时替换，兼容自定义 PKGDEST。
 marker=".dsh-pkgbuild-dir"
 if [[ -L "${OUT%/}" ]]; then
   echo "错误：输出目录不能是符号链接：$OUT" >&2
@@ -91,12 +91,5 @@ mv -fT -- "$manifest" "$OUT/$marker"
 
 echo "==> 已摊平 ${#patches[@]} 个补丁、${#assets[@]} 个本地资产到 $OUT"
 
-cat <<EOF
-
-下一步：
-  cd "$OUT"
-  makepkg -C -s --nocheck             # -C：构建前先清 \$srcdir
-
-注意：本包只出未打包目录（package:linux:x64:unsigned:dir），不打 AppImage/deb/rpm，
-所以不需要 DSH_DESKTOP_LINUX_MAINTAINER / _HOMEPAGE。
-EOF
+echo "构建 Arch 包（-C 清理源码树，-f 允许覆盖同名旧包，如需保留请先备份）："
+printf '  cd %q && makepkg -Cfs --nocheck\n' "$OUT"

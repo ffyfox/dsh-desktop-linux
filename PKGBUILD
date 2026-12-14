@@ -215,7 +215,7 @@ build() {
   # 上游 0.3.0 的 --unsigned 路径不读 .env.linux（localUnsignedPackageEnvironment 直接给出
   # APP_ID=com.deepseek.harness），所以这里不再写发布设置文件。构建期内部的 pnpm 要走镜像源时，
   # 直接把 DSH_DESKTOP_NPM_REGISTRY 传进环境即可（它不在被剥离的发布设置名单里）：
-  #   DSH_DESKTOP_NPM_REGISTRY=https://registry.npmmirror.com makepkg -C -s --nocheck
+  #   DSH_DESKTOP_NPM_REGISTRY=https://registry.npmmirror.com makepkg -Cfs --nocheck
   # （本机实测 registry.npmjs.org 单条请求要 30–40 秒，payload 安装会直接超时失败。）
 
   "$PNPM" install --frozen-lockfile
@@ -224,7 +224,7 @@ build() {
   # apps/desktop/.desktop-build/downloads/（键 = 资产内容的 sha256，Electron 那条是下载 URL 的
   # sha256），而 makepkg 每次从源码包重建这棵树，所以默认每次都要重下 Electron（~117MB）与
   # primary-runtime 的 Node/Python/wheels（~110MB）。指向一份已有的 downloads 目录即可跳过：
-  #   DSH_DESKTOP_LINUX_DOWNLOAD_CACHE=/path/to/.desktop-build/downloads makepkg -C -s --nocheck
+  #   DSH_DESKTOP_LINUX_DOWNLOAD_CACHE=/path/to/.desktop-build/downloads makepkg -Cfs --nocheck
   # 不设这个变量时行为完全不变；设了也只是 cp -n，绝不覆盖已有文件。
   if [[ -n "${DSH_DESKTOP_LINUX_DOWNLOAD_CACHE:-}" ]]; then
     install -d apps/desktop/.desktop-build/downloads
@@ -237,7 +237,7 @@ build() {
   # 注意：@electron/get 即使在缓存命中时也会回源拉同源的 SHASUMS256.txt 校验，所以要打到
   # GitHub releases 的网络不通（实测 curl 直连/代理都超时）时这一步会以 `TypeError: fetch failed`
   # 失败。此时在 makepkg 前加一个镜像变量即可，缓存键随 URL 变、命中后只多拉那份 6.7KB 清单：
-  #   ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/ makepkg -C -s --nocheck
+  #   ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/ makepkg -Cfs --nocheck
   # 该镜像的清单与 GitHub 官方那份逐字节相同，CI（GitHub runner）不需要这个变量。
   node apps/desktop/node_modules/electron/install.js
 

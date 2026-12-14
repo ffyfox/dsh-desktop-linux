@@ -2,6 +2,7 @@
 import os
 from pathlib import Path
 import platform
+import shlex
 import shutil
 import subprocess
 import tempfile
@@ -55,6 +56,37 @@ class ScriptTests(unittest.TestCase):
         self.call("scripts/pkgbuild-dir.sh", out)
         self.assertTrue(sentinel.is_file())
         self.assertEqual((out / "PKGBUILD").read_bytes(), (ROOT / "PKGBUILD").read_bytes())
+
+    def test_flatten_rebuild(self):
+        out = self.root / "arch build"
+        self.call("scripts/pkgbuild-dir.sh", out)
+        # 修改构建输入但不升版本。摊平只更新输入，覆盖旧包由用户执行 makepkg 时决定。
+        pkgbuild = self.root / "PKGBUILD"
+        pkgbuild.unlink()
+        pkgbuild.write_bytes((ROOT / "PKGBUILD").read_bytes() + b"\n# rebuild\n")
+        name, version, release = self.call(
+            "bash", "-c", 'source PKGBUILD && echo "$pkgname $pkgver $pkgrel"'
+        ).split()
+        package = out / f"{name}-{version}-{release}-{platform.machine()}.pkg.tar.zst"
+        archive = out / f"{name}-{version}.tar.gz"
+        package.write_bytes(b"previous build")
+        archive.write_bytes(b"cached source")
+        output = self.call("scripts/pkgbuild-dir.sh", out)
+        self.assertEqual((out / "PKGBUILD").read_bytes(), pkgbuild.read_bytes())
+        self.assertEqual(package.read_bytes(), b"previous build")
+        self.assertEqual(archive.read_bytes(), b"cached source")
+        self.assertEqual(shlex.split(output.splitlines()[-1]),
+                         ["cd", str(out), "&&", "makepkg", "-Cfs", "--nocheck"])
+
+    def test_flatten_rejects_unsafe_paths(self):
+        alias = self.root / "alias"
+        target = self.root / "empty"
+        target.mkdir()
+        alias.symlink_to(target)
+        for path in (self.root, alias, f"{alias}/"):
+            with self.subTest(path=path):
+                self.call("scripts/pkgbuild-dir.sh", path, success=False)
+        self.assertEqual(list(target.iterdir()), [])
 
     def test_retired_files(self):
         patches = self.root / "patches"
