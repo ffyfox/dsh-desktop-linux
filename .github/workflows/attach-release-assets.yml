@@ -33,10 +33,18 @@ jobs:
   attach:
     runs-on: ubuntu-26.04
     timeout-minutes: 30
-    # 本 job 不 checkout 仓库，gh 找不到仓库上下文；上传/查看 Release 都靠它。
+    # 工作目录只有下载的资产和独立的 tooling/，显式指定 gh 操作的仓库。
     env:
       GH_REPO: ${{ github.repository }}
     steps:
+      # 只取本次 workflow 对应提交的清单脚本，不运行构建产物中的代码。
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          path: tooling
+          sparse-checkout: /scripts/ci/release.py
+          sparse-checkout-cone-mode: false
+
       - name: 校验 run、tag 与草稿 Release
         id: check
         env:
@@ -50,13 +58,7 @@ jobs:
             echo "非法的 run_id：'$RUN_ID'（必须为纯数字）" >&2
             exit 1
           fi
-          re_tag='^v([0-9]+\.[0-9]+\.[0-9]+((alpha|beta|rc)[0-9]+)?)(-([1-9][0-9]*))?$'
-          if [[ ! "$TAG" =~ $re_tag ]]; then
-            echo "非法的 tag：'$TAG'" >&2
-            exit 1
-          fi
-          tag_pkgver="${BASH_REMATCH[1]}"
-          tag_pkgrel="${BASH_REMATCH[5]:-}"
+          python3 tooling/scripts/ci/release.py check-tag -- "$TAG"
 
           run_json="$(gh api "repos/$REPO/actions/runs/$RUN_ID")"
           run_path="$(jq -r '.path // ""' <<<"$run_json")"
@@ -111,11 +113,7 @@ jobs:
             echo "Release $TAG 不是草稿（draft=$draft）；只允许往草稿上传" >&2
             exit 1
           fi
-          {
-            printf 'tag_sha=%s\n' "$tag_sha"
-            printf 'tag_pkgver=%s\n' "$tag_pkgver"
-            printf 'tag_pkgrel=%s\n' "$tag_pkgrel"
-          } >> "$GITHUB_OUTPUT"
+          echo "tag_sha=$tag_sha" >> "$GITHUB_OUTPUT"
           echo "校验通过：run=$RUN_ID path=$run_path status=$run_status conclusion=$run_conclusion sha=$run_sha tag=$TAG"
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -143,74 +141,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          RUN_ID: ${{ inputs.run_id }}
           TAG: ${{ inputs.tag }}
           TAG_SHA: ${{ steps.check.outputs.tag_sha }}
-          TAG_PKGVER: ${{ steps.check.outputs.tag_pkgver }}
-          TAG_PKGREL: ${{ steps.check.outputs.tag_pkgrel }}
         run: |
           set -euo pipefail
-          shopt -s nullglob
-          files=(assets/*)
-          if (( ${#files[@]} == 0 )); then
-            echo "没有下载到任何产物（run $RUN_ID 的 artifacts 为空？）" >&2
-            exit 1
-          fi
-          if (( ${#files[@]} != 8 )); then
-            echo "产物数量为 ${#files[@]}，期望 8 个（run $RUN_ID）" >&2
-            ls -la assets >&2 || true
-            exit 1
-          fi
-
-          # 8 件必须齐全且版本号与 tag 一致（两架构的 AppImage/deb/rpm + Arch 包）。
-          upstream_ver="$TAG_PKGVER"
-          if [[ "$TAG_PKGVER" =~ ^([0-9]+\.[0-9]+\.[0-9]+)(alpha|beta|rc)([0-9]+)$ ]]; then
-            upstream_ver="${BASH_REMATCH[1]}-${BASH_REMATCH[2]}.${BASH_REMATCH[3]}"
-          fi
-
-          expected_pkgrel="$TAG_PKGREL"
-          if [[ -z "$expected_pkgrel" ]]; then
-            arch_x64=(assets/"dsh-desktop-linux-${TAG_PKGVER}-"*"-x86_64.pkg.tar.zst")
-            if (( ${#arch_x64[@]} != 1 )); then
-              echo "期望恰好 1 个匹配 dsh-desktop-linux-${TAG_PKGVER}-*-x86_64.pkg.tar.zst 的产物，实际 ${#arch_x64[@]} 个" >&2
-              ls -la assets >&2 || true
-              exit 1
-            fi
-            arch_x64_name="$(basename "${arch_x64[0]}")"
-            pkgrel_prefix="dsh-desktop-linux-${TAG_PKGVER}-"
-            pkgrel_suffix="-x86_64.pkg.tar.zst"
-            expected_pkgrel="${arch_x64_name#"$pkgrel_prefix"}"
-            expected_pkgrel="${expected_pkgrel%"$pkgrel_suffix"}"
-            if [[ ! "$expected_pkgrel" =~ ^[1-9][0-9]*$ ]]; then
-              echo "从 $arch_x64_name 提取的 pkgrel 非法：'$expected_pkgrel'" >&2
-              exit 1
-            fi
-          fi
-
-          expected_files=(
-            "deepseek-harness-${upstream_ver}-linux-x86_64-unsigned.AppImage"
-            "deepseek-harness-${upstream_ver}-linux-amd64-unsigned.deb"
-            "deepseek-harness-${upstream_ver}-linux-x86_64-unsigned.rpm"
-            "deepseek-harness-${upstream_ver}-linux-arm64-unsigned.AppImage"
-            "deepseek-harness-${upstream_ver}-linux-arm64-unsigned.deb"
-            "deepseek-harness-${upstream_ver}-linux-aarch64-unsigned.rpm"
-            "dsh-desktop-linux-${TAG_PKGVER}-${expected_pkgrel}-x86_64.pkg.tar.zst"
-            "dsh-desktop-linux-${TAG_PKGVER}-${expected_pkgrel}-aarch64.pkg.tar.zst"
-          )
-          for ef in "${expected_files[@]}"; do
-            if [[ ! -f "assets/$ef" ]]; then
-              echo "缺少期望的产物文件：$ef（run $RUN_ID）" >&2
-              ls -la assets >&2 || true
-              exit 1
-            fi
-          done
-
-          # 写到 assets/ 外再汇总上传，排序与 build.yml attest job 完全一致，确保 SHA256SUMS 逐字节相同。
-          (
-            cd assets
-            LC_ALL=C sha256sum -- * | LC_ALL=C sort -k2
-          ) > SHA256SUMS
-          upload_files=("${files[@]}" SHA256SUMS)
+          python3 tooling/scripts/ci/release.py manifest --tag "$TAG"
+          upload_files=(assets/* SHA256SUMS)
 
           for f in "${upload_files[@]}"; do
             echo "==> 校验构建溯源证明：$(basename "$f")"

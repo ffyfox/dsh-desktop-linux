@@ -1,0 +1,113 @@
+"""离线测试 CI 的版本、文件名、摘要规则和两条构建路径的 pnpm 选择。"""
+import os
+import platform
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[1]
+BUILD = ["python3", "-B", ROOT / "scripts/ci/build.py"]
+RELEASE = ["python3", "-B", ROOT / "scripts/ci/release.py"]
+
+
+class PackagingTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.env = dict(os.environ, HOME=tmp.name, GITHUB_EVENT_NAME="workflow_dispatch", INPUT_REF="")
+        (self.root / "PKGBUILD").write_text(
+            "pkgname=dsh-desktop-linux\npkgver=1.2.3rc4\npkgrel=2\n"
+            "_tag=dsh-v1.2.3-rc.4\n_commit=" + "a" * 40 + "\n_pnpm_version=11.2.3\n"
+        )
+
+    def call(self, *args, success=True, **env):
+        result = subprocess.run(args, cwd=self.root, env={**self.env, **env}, timeout=20,
+                                text=True, capture_output=True)
+        self.assertEqual(result.returncode == 0, success, result.stderr + result.stdout)
+        return result.stdout
+
+    def test_refs(self):
+        default = self.call(*BUILD, "resolve-ref")
+        self.assertIn("ref=dsh-v1.2.3-rc.4\n", default)
+        self.assertIn("expected_commit=" + "a" * 40, default)
+        self.assertIn("is_default_ref=true\nartifact_prefix=\n", default)
+        custom = self.call(*BUILD, "resolve-ref", INPUT_REF="feature/one")
+        self.assertIn("expected_commit=\nis_default_ref=false\nartifact_prefix=custom-\n", custom)
+        pinned = self.call(*BUILD, "resolve-ref", INPUT_REF="dsh-v1.2.3-rc.4")
+        self.assertIn("expected_commit=" + "a" * 40, pinned)
+        self.assertIn("artifact_prefix=custom-", pinned)
+        self.call(*BUILD, "resolve-ref", INPUT_REF="bad..ref", success=False)
+        self.call(*BUILD, "resolve-ref", GITHUB_EVENT_NAME="push", GITHUB_REF_NAME="v1.2.3rc4-3",
+                  success=False)
+
+    def test_package_checks(self):
+        for arch, suffixes in [("x64", ("x86_64", "amd64", "x86_64")),
+                               ("arm64", ("arm64", "arm64", "aarch64"))]:
+            directory = self.root / f"upstream/apps/desktop/.desktop-build/targets/linux-{arch}/unsigned-artifacts"
+            directory.mkdir(parents=True)
+            env = dict(TARGET_ARCH=arch, IS_DEFAULT_REF="true", UPSTREAM_VER="1.2.3-rc.4")
+            for suffix, fmt in zip(suffixes, ("AppImage", "deb", "rpm")):
+                (directory / f"deepseek-harness-1.2.3-rc.4-linux-{suffix}-unsigned.{fmt}").write_text(fmt)
+            result = self.call(*BUILD, "linux", **env)
+            self.assertEqual(len(result.splitlines()), 3)
+            (directory / "duplicate.deb").touch()
+            self.call(*BUILD, "linux", success=False, **env)
+        (self.root / "pkgbuild").mkdir()
+        arch_path = Path(f"pkgbuild/dsh-desktop-linux-1.2.3rc4-2-{platform.machine()}.pkg.tar.zst")
+        (self.root / arch_path).touch()
+        self.assertEqual(self.call(*BUILD, "arch").strip(), str(arch_path))
+
+    def test_release(self):
+        assets = self.root / "assets"
+        assets.mkdir()
+        for stage in ("", "alpha", "beta", "rc"):
+            with self.subTest(stage=stage):
+                pkg = "1.2.3" + (stage + "4" if stage else "")
+                version = "1.2.3" + (f"-{stage}.4" if stage else "")
+                for suffix in ("x86_64-unsigned.AppImage", "amd64-unsigned.deb", "x86_64-unsigned.rpm",
+                               "arm64-unsigned.AppImage", "arm64-unsigned.deb", "aarch64-unsigned.rpm"):
+                    (assets / f"deepseek-harness-{version}-linux-{suffix}").write_text(suffix)
+                for arch in ("x86_64", "aarch64"):
+                    (assets / f"dsh-desktop-linux-{pkg}-2-{arch}.pkg.tar.zst").write_text(arch)
+                expected = self.call("bash", "-ec", "cd assets; LC_ALL=C sha256sum -- * | LC_ALL=C sort -k2")
+                self.call(*RELEASE, "manifest", "--dry-run", "--attest-output", "subjects")
+                self.assertEqual((self.root / "subjects").read_text(),
+                                 expected + self.call("sha256sum", "SHA256SUMS"))
+                for tag in (f"v{pkg}", f"v{pkg}-2"):
+                    self.call(*RELEASE, "manifest", "--tag", tag)
+                    self.assertEqual((self.root / "SHA256SUMS").read_text(), expected)
+                self.call(*RELEASE, "manifest", "--tag", f"v{pkg}-3", success=False)
+                files = list(assets.iterdir())
+                files[0].rename(assets / "unexpected.deb")
+                self.call(*RELEASE, "manifest", "--dry-run", success=False)
+                for file in assets.iterdir():
+                    file.unlink()
+
+    def test_pnpm(self):
+        self.assertEqual(self.call(*BUILD, "arch-pnpm").strip(), "11.2.3")
+        (self.root / "upstream").mkdir()
+        (self.root / "upstream/package.json").write_text('{"packageManager":"pnpm@11.5.0"}')
+        self.assertEqual(self.call(*BUILD, "pnpm").strip(), "11.5.0")
+        fallback = self.root / ".local/share/dsh-pnpm-11/node_modules/.bin/pnpm"
+        system = self.root / "bin/pnpm"
+        for path, code in [(system, 1), (fallback, 0)]:
+            path.parent.mkdir(parents=True)
+            path.write_text('#!/bin/bash\nif [[ "$1" == --version ]]; then echo 11.7.0; exit 0; fi\n'
+                            '[[ "$*" == "run --silent probe" && -s probe.cjs ]] || exit 2\n'
+                            f'exit {code}\n')
+            path.chmod(0o755)
+        self.env["PATH"] = f"{system.parent}:{os.environ['PATH']}"
+        shutil.copy2(ROOT / "PKGBUILD", self.root)
+        for command in ('source "$1"; echo "$PNPM"', 'source ./PKGBUILD; _dsh_select_pnpm'):
+            output = self.call("bash", "-euc", command, "_", ROOT / "scripts/select-pnpm.sh")
+            self.assertEqual(output.strip(), str(fallback))
+        fallback.unlink()
+        self.call("bash", "-ec", 'source "$1"', "_", ROOT / "scripts/select-pnpm.sh", success=False)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -57,76 +57,7 @@ jobs:
         id: upstream
         env:
           INPUT_REF: ${{ github.event.inputs.ref }}
-        run: |
-          set -euo pipefail
-          mapfile -t pkg_vals < <(bash -c 'source ./PKGBUILD; printf "%s\n%s\n%s\n%s\n" "${pkgver:-}" "${pkgrel:-}" "${_tag:-}" "${_commit:-}"' 2>/dev/null || true)
-          pkg_ver="${pkg_vals[0]:-}"
-          pkg_rel="${pkg_vals[1]:-}"
-          pkg_tag="${pkg_vals[2]:-}"
-          pkg_commit="${pkg_vals[3]:-}"
-
-          if [[ ! "$pkg_tag" =~ ^dsh-v([0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta|rc)\.[0-9]+)?)$ ]]; then
-            echo "PKGBUILD 里的 _tag 非法或缺失：'$pkg_tag'" >&2
-            exit 1
-          fi
-          upstream_ver="${BASH_REMATCH[1]}"
-          expected_pkgver="$upstream_ver"
-          expected_pkgver="${expected_pkgver/-alpha./alpha}"
-          expected_pkgver="${expected_pkgver/-beta./beta}"
-          expected_pkgver="${expected_pkgver/-rc./rc}"
-          if [[ "$pkg_ver" != "$expected_pkgver" ]]; then
-            echo "PKGBUILD pkgver='$pkg_ver' 与 _tag='$pkg_tag' 推导值 '$expected_pkgver' 不一致" >&2
-            exit 1
-          fi
-          if [[ ! "$pkg_rel" =~ ^[1-9][0-9]*$ ]]; then
-            echo "PKGBUILD 里的 pkgrel 非法或缺失：'$pkg_rel'" >&2
-            exit 1
-          fi
-          if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
-            if [[ "$GITHUB_REF_NAME" != "v${pkg_ver}" && "$GITHUB_REF_NAME" != "v${pkg_ver}-${pkg_rel}" ]]; then
-              echo "触发构建的 tag '$GITHUB_REF_NAME' 与 PKGBUILD pkgver='$pkg_ver' pkgrel='$pkg_rel' 不一致" >&2
-              exit 1
-            fi
-          fi
-
-          ref="$INPUT_REF"
-          is_default_ref=false
-          expected_commit=''
-          if [[ -z "$ref" ]]; then
-            ref="$pkg_tag"
-            is_default_ref=true
-          fi
-
-          if [[ -z "$ref" ]]; then
-            echo "无法确定上游 ref：dispatch 输入为空，且 PKGBUILD 里读不到 _tag" >&2
-            exit 1
-          fi
-          if [[ ! "$ref" =~ ^[A-Za-z0-9._/@+-]+$ || "$ref" == -* || "$ref" == *..* ]]; then
-            echo "非法上游 ref：$ref" >&2
-            exit 1
-          fi
-          if [[ "$is_default_ref" == 'true' || ( -n "$pkg_tag" && "$ref" == "$pkg_tag" ) ]]; then
-            expected_commit="$pkg_commit"
-            if [[ ! "$expected_commit" =~ ^[0-9a-f]{40}$ ]]; then
-              echo "PKGBUILD 里的 _commit 非法或缺失：'$expected_commit'" >&2
-              exit 1
-            fi
-          fi
-
-          artifact_prefix=''
-          if [[ "$is_default_ref" != 'true' ]]; then
-            # 自定义 ref 的构建产物改带 custom- 前缀，避免被 attach-release-assets 误传进正式 Release。
-            artifact_prefix='custom-'
-          fi
-
-          {
-            printf 'ref=%s\n' "$ref"
-            printf 'expected_commit=%s\n' "$expected_commit"
-            printf 'is_default_ref=%s\n' "$is_default_ref"
-            printf 'artifact_prefix=%s\n' "$artifact_prefix"
-            printf 'upstream_ver=%s\n' "$upstream_ver"
-          } >> "$GITHUB_OUTPUT"
-          echo "==> 上游 ref：$ref (default=$is_default_ref${expected_commit:+, commit=$expected_commit})"
+        run: python3 -B scripts/ci/build.py resolve-ref >> "$GITHUB_OUTPUT"
 
       - name: 拉上游
         env:
@@ -145,18 +76,9 @@ jobs:
       - name: 解析 pnpm 版本
         id: pnpm
         run: |
-          declared="$(node -p 'require("./upstream/package.json").packageManager ?? ""')"
-          version="${declared#pnpm@}"
-          if [[ -z "$version" || "$declared" == "$version" ]]; then
-            echo "upstream/package.json 的 packageManager 不是 pnpm@…：'$declared'" >&2
-            exit 1
-          fi
-          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$ ]]; then
-            echo "upstream/package.json 的 pnpm 版本格式非法：'$version'" >&2
-            exit 1
-          fi
-          printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
-          echo "==> pnpm $version（来自 upstream/package.json 的 packageManager）"
+          version="$(python3 -B scripts/ci/build.py pnpm)"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "==> pnpm $version（来自 upstream/package.json）"
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
@@ -205,49 +127,7 @@ jobs:
           UPSTREAM_VER: ${{ steps.upstream.outputs.upstream_ver }}
           OUT_FILE: ${{ runner.temp }}/smoke-checksums-linux-${{ matrix.arch }}.txt
         run: |
-          set -euo pipefail
-          shopt -s nullglob
-          dir="upstream/apps/desktop/.desktop-build/targets/linux-${TARGET_ARCH}/unsigned-artifacts"
-          appimages=("$dir"/*.AppImage)
-          debs=("$dir"/*.deb)
-          rpms=("$dir"/*.rpm)
-          if (( ${#appimages[@]} != 1 || ${#debs[@]} != 1 || ${#rpms[@]} != 1 )); then
-            echo "期望 .AppImage / .deb / .rpm 各恰好 1 个，实际：AppImage=${#appimages[@]} deb=${#debs[@]} rpm=${#rpms[@]}" >&2
-            ls -la "$dir" >&2 || true
-            exit 1
-          fi
-          if [[ "$IS_DEFAULT_REF" == "true" ]]; then
-            case "$TARGET_ARCH" in
-              x64)
-                expected_files=(
-                  "deepseek-harness-${UPSTREAM_VER}-linux-x86_64-unsigned.AppImage"
-                  "deepseek-harness-${UPSTREAM_VER}-linux-amd64-unsigned.deb"
-                  "deepseek-harness-${UPSTREAM_VER}-linux-x86_64-unsigned.rpm"
-                )
-                ;;
-              arm64)
-                expected_files=(
-                  "deepseek-harness-${UPSTREAM_VER}-linux-arm64-unsigned.AppImage"
-                  "deepseek-harness-${UPSTREAM_VER}-linux-arm64-unsigned.deb"
-                  "deepseek-harness-${UPSTREAM_VER}-linux-aarch64-unsigned.rpm"
-                )
-                ;;
-              *)
-                echo "未知 TARGET_ARCH：$TARGET_ARCH" >&2
-                exit 1
-                ;;
-            esac
-            for ef in "${expected_files[@]}"; do
-              if [[ ! -f "$dir/$ef" ]]; then
-                echo "缺少期望的产物文件：$ef（实际：$(ls -1 "$dir" | tr '\n' ' ')）" >&2
-                exit 1
-              fi
-            done
-          fi
-          (
-            cd "$dir"
-            sha256sum -- "$(basename "${appimages[0]}")" "$(basename "${debs[0]}")" "$(basename "${rpms[0]}")" > "$OUT_FILE"
-          )
+          python3 -B scripts/ci/build.py linux > "$OUT_FILE"
           cat "$OUT_FILE"
 
       # 打包成功只说明格式对，不说明能启动；arm64 最容易出现「箱子里装的是 x64 零件」。
@@ -395,7 +275,7 @@ jobs:
 
       # PKGBUILD 的 pnpm 门会探「入口能不能被 node 执行」：容器里 pacman 装到的 pnpm 是 12.x，
       # 版本自管理会把入口换成 @pnpm/exe（ELF），必然触发回退。所以先把回退位备好 ——
-      # 命令与 PKGBUILD 探不过时打印的那条提示一致：npm 装的 11.28.5 与 packageManager 同版本，
+      # 命令与 PKGBUILD 探不过时打印的那条提示一致：npm 按 _pnpm_version 安装与 packageManager 同版本的 pnpm，
       # 不会自管理，入口是 JS。（runuser -u 会把 HOME 设成 /home/builder，与 PKGBUILD 里
       # $HOME/.local/share/dsh-pnpm-11 指同一处。）
       - name: 准备隔离版 pnpm 11（PKGBUILD 的回退位）
@@ -404,8 +284,9 @@ jobs:
             echo "容器里没有 npm —— 检查上面「装工具链」的包列表（Arch 把 npm 拆成独立包了）" >&2
             exit 1
           }
+          version="$(runuser -u builder -- python3 -B scripts/ci/build.py arch-pnpm)"
           runuser -u builder -- npm i --ignore-scripts --no-fund --no-audit --loglevel=error \
-            --prefix /home/builder/.local/share/dsh-pnpm-11 pnpm@11.28.5
+            --prefix /home/builder/.local/share/dsh-pnpm-11 "pnpm@$version"
           runuser -u builder -- /home/builder/.local/share/dsh-pnpm-11/node_modules/.bin/pnpm --version
 
       # depends 里那套运行时库必须在场：上游 prepare-runtime.ts 会**真的执行 Electron** 去读
@@ -442,53 +323,13 @@ jobs:
       # metadata 的 Packager 不是 "Unknown Packager"、装进 /opt 的关键路径都在。
       # 冒烟前校验和仅作本 job 卫生检查，正式构建溯源摘要由独立 attest job 重新计算。
       - name: 校验包（元数据 + 关键路径）
+        id: arch_package
         env:
           OUT_FILE: ${{ runner.temp }}/smoke-checksums-arch-${{ matrix.arch }}.txt
         run: |
           set -euo pipefail
-          # 只认 pkgbuild/ 下恰好 1 个包文件本身（makepkg 还会生成 <pkgname>-<pkgver>.tar.gz
-          # 源码包，按扩展名精确过滤避免抓错）。
-          mapfile -t found < <(find pkgbuild -maxdepth 1 -type f -name 'dsh-desktop-linux-*.pkg.tar.zst' -print)
-          if (( ${#found[@]} != 1 )); then
-            echo "期望 pkgbuild/ 下恰好有 1 个 dsh-desktop-linux-*.pkg.tar.zst，实际 ${#found[@]} 个" >&2
-            ls -la pkgbuild >&2 || true
-            exit 1
-          fi
-          pkg="${found[0]}"
-          # 包名 = <pkgname>-<pkgver>-<pkgrel>-<arch>.pkg.tar.zst；pacman 的架构名与
-          # uname -m 在两种目标上同名（x86_64 / aarch64）。
-          mapfile -t pkg_meta < <(runuser -u builder -- bash -c 'source ./PKGBUILD; printf "%s\n%s\n%s\n%s\n" "${pkgname:-}" "${pkgver:-}" "${pkgrel:-}" "${_tag:-}"')
-          pkg_name="${pkg_meta[0]:-}"
-          pkg_ver="${pkg_meta[1]:-}"
-          pkg_rel="${pkg_meta[2]:-}"
-          pkg_tag="${pkg_meta[3]:-}"
-          if [[ ! "$pkg_tag" =~ ^dsh-v([0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta|rc)\.[0-9]+)?)$ ]]; then
-            echo "PKGBUILD 里的 _tag 非法或缺失：'$pkg_tag'" >&2
-            exit 1
-          fi
-          expected_pkgver="${BASH_REMATCH[1]}"
-          expected_pkgver="${expected_pkgver/-alpha./alpha}"
-          expected_pkgver="${expected_pkgver/-beta./beta}"
-          expected_pkgver="${expected_pkgver/-rc./rc}"
-          if [[ "$pkg_ver" != "$expected_pkgver" ]]; then
-            echo "PKGBUILD pkgver='$pkg_ver' 与 _tag='$pkg_tag' 推导值 '$expected_pkgver' 不一致" >&2
-            exit 1
-          fi
-          if [[ ! "$pkg_rel" =~ ^[1-9][0-9]*$ ]]; then
-            echo "PKGBUILD 里的 pkgrel 非法或缺失：'$pkg_rel'" >&2
-            exit 1
-          fi
-          if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
-            if [[ "$GITHUB_REF_NAME" != "v${pkg_ver}" && "$GITHUB_REF_NAME" != "v${pkg_ver}-${pkg_rel}" ]]; then
-              echo "触发构建的 tag '$GITHUB_REF_NAME' 与 PKGBUILD pkgver='$pkg_ver' pkgrel='$pkg_rel' 不一致" >&2
-              exit 1
-            fi
-          fi
-          want="${pkg_name}-${pkg_ver}-${pkg_rel}-$(uname -m)"
-          if [[ "$(basename "$pkg")" != "$want.pkg.tar.zst" ]]; then
-            echo "包名 $(basename "$pkg") 与 PKGBUILD 的 $want 不一致" >&2
-            exit 1
-          fi
+          pkg="$(runuser -u builder -- python3 -B scripts/ci/build.py arch)"
+          echo "path=$pkg" >> "$GITHUB_OUTPUT"
           pacman -Qip "$pkg"
           got="$(pacman -Qip "$pkg" | sed -n 's/^Packager *: //p')"
           if [[ "$got" != "$PACKAGER" ]]; then
@@ -521,17 +362,12 @@ jobs:
 
       - name: 安装并启动冒烟
         env:
+          ARCH_PACKAGE: ${{ steps.arch_package.outputs.path }}
           SMOKE_OUT: ${{ runner.temp }}/dsh-smoke-arch
           TARGET_ARCH: ${{ matrix.arch }}
         run: |
           set -euo pipefail
-          mapfile -t found < <(find pkgbuild -maxdepth 1 -type f -name 'dsh-desktop-linux-*.pkg.tar.zst' -print)
-          if (( ${#found[@]} != 1 )); then
-            echo "期望 pkgbuild/ 下恰好有 1 个 dsh-desktop-linux-*.pkg.tar.zst，实际 ${#found[@]} 个" >&2
-            ls -la pkgbuild >&2 || true
-            exit 1
-          fi
-          pkg="${found[0]}"
+          pkg="$ARCH_PACKAGE"
           pacman -U --noconfirm "$pkg"
           pacman -Q dsh-desktop-linux
           # 符号链接要解得开：/usr/bin/deepseek-harness -> /opt/deepseek-harness-desktop/...
@@ -603,6 +439,14 @@ jobs:
       id-token: write
       attestations: write
     steps:
+      # 只取本次 workflow 对应提交的清单脚本，不运行构建产物中的代码。
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          path: tooling
+          sparse-checkout: /scripts/ci/release.py
+          sparse-checkout-cone-mode: false
+
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: deepseek-harness-desktop-linux-*
@@ -619,79 +463,12 @@ jobs:
         env:
           OUT_FILE: ${{ runner.temp }}/attest-checksums-all.txt
         run: |
-          set -euo pipefail
-          shopt -s nullglob
-          files=(assets/*)
-          if (( ${#files[@]} != 8 )); then
-            echo "期望 8 个构建产物，实际 ${#files[@]} 个" >&2
-            ls -la assets >&2 || true
-            exit 1
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            mode=(--tag "$GITHUB_REF_NAME")
+          else
+            mode=(--dry-run)
           fi
-
-          arch_x64=(assets/dsh-desktop-linux-*-x86_64.pkg.tar.zst)
-          if (( ${#arch_x64[@]} != 1 )); then
-            echo "期望恰好 1 个 x86_64 Arch 包，实际 ${#arch_x64[@]} 个" >&2
-            exit 1
-          fi
-          arch_x64_name="$(basename "${arch_x64[0]}")"
-          re_arch='^dsh-desktop-linux-([0-9]+\.[0-9]+\.[0-9]+((alpha|beta|rc)[0-9]+)?)-([1-9][0-9]*)-x86_64\.pkg\.tar\.zst$'
-          if [[ ! "$arch_x64_name" =~ $re_arch ]]; then
-            echo "x86_64 Arch 包名格式非法：$arch_x64_name" >&2
-            exit 1
-          fi
-          pkg_ver="${BASH_REMATCH[1]}"
-          pkg_rel="${BASH_REMATCH[4]}"
-
-          if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
-            if [[ "$GITHUB_REF_NAME" != "v${pkg_ver}" && "$GITHUB_REF_NAME" != "v${pkg_ver}-${pkg_rel}" ]]; then
-              echo "触发构建的 tag '$GITHUB_REF_NAME' 与产物的 pkgver='$pkg_ver' pkgrel='$pkg_rel' 不一致" >&2
-              exit 1
-            fi
-          fi
-
-          upstream_ver="$pkg_ver"
-          if [[ "$pkg_ver" =~ ^([0-9]+\.[0-9]+\.[0-9]+)(alpha|beta|rc)([0-9]+)$ ]]; then
-            upstream_ver="${BASH_REMATCH[1]}-${BASH_REMATCH[2]}.${BASH_REMATCH[3]}"
-          fi
-
-          expected_files=(
-            "deepseek-harness-${upstream_ver}-linux-x86_64-unsigned.AppImage"
-            "deepseek-harness-${upstream_ver}-linux-amd64-unsigned.deb"
-            "deepseek-harness-${upstream_ver}-linux-x86_64-unsigned.rpm"
-            "deepseek-harness-${upstream_ver}-linux-arm64-unsigned.AppImage"
-            "deepseek-harness-${upstream_ver}-linux-arm64-unsigned.deb"
-            "deepseek-harness-${upstream_ver}-linux-aarch64-unsigned.rpm"
-            "dsh-desktop-linux-${pkg_ver}-${pkg_rel}-x86_64.pkg.tar.zst"
-            "dsh-desktop-linux-${pkg_ver}-${pkg_rel}-aarch64.pkg.tar.zst"
-          )
-          for ef in "${expected_files[@]}"; do
-            if [[ ! -f "assets/$ef" ]]; then
-              echo "缺少期望的产物文件：$ef（实际：$(ls -1 assets | tr '\n' ' ')）" >&2
-              exit 1
-            fi
-          done
-
-          (
-            cd assets
-            LC_ALL=C sha256sum -- * | LC_ALL=C sort -k2
-          ) > SHA256SUMS
-          cp SHA256SUMS "$OUT_FILE"
-          sha256sum -- SHA256SUMS >> "$OUT_FILE"
-
-          mapfile -t lines < "$OUT_FILE"
-          if (( ${#lines[@]} != 9 )); then
-            echo "校验清单行数应为 9，实际 ${#lines[@]}" >&2
-            cat "$OUT_FILE" >&2
-            exit 1
-          fi
-          re='^[0-9a-f]{64}  [A-Za-z0-9._+~-]+$'
-          for line in "${lines[@]}"; do
-            if [[ ! "$line" =~ $re || "$line" == *..* ]]; then
-              echo "校验清单行格式非法：$line" >&2
-              exit 1
-            fi
-          done
-          cat "$OUT_FILE"
+          python3 tooling/scripts/ci/release.py manifest "${mode[@]}" --attest-output "$OUT_FILE"
 
       - name: 统一签发构建溯源证明（8 件正式产物 + SHA256SUMS）
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2

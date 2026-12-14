@@ -34,3 +34,6 @@ jobs:
 
       - name: 双路线补丁一致性与上游源码包校验
         run: ./scripts/check-static.sh --upstream-only
+
+      - name: 校验版本、产物清单与 pnpm 选择
+        run: python3 tests/test_packaging.py -v
