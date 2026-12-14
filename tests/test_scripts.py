@@ -2,6 +2,7 @@
 import os
 from pathlib import Path
 import platform
+import shlex
 import shutil
 import subprocess
 import tempfile
@@ -56,6 +57,54 @@ class ScriptTests(unittest.TestCase):
         self.assertTrue(sentinel.is_file())
         self.assertEqual((out / "PKGBUILD").read_bytes(), (ROOT / "PKGBUILD").read_bytes())
 
+    def test_flatten_default_in_place(self):
+        out = self.root / "pkgbuild"
+        out.mkdir()
+        inode = out.stat().st_ino
+        (out / "PKGBUILD").write_text("touch ran-old-build\n")
+        (out / "cached.tar.gz").write_bytes(b"cache")
+        for _ in range(2):
+            self.call("scripts/pkgbuild-dir.sh")
+            self.assertEqual(out.stat().st_ino, inode)
+            self.assertFalse(list(self.root.rglob("ran-old-build")))
+            self.assertEqual((out / "PKGBUILD").read_bytes(), (ROOT / "PKGBUILD").read_bytes())
+            self.assertEqual((out / "cached.tar.gz").read_bytes(), b"cache")
+            self.assertIn("PKGBUILD", (out / ".dsh-pkgbuild-dir").read_text().splitlines())
+
+    def test_flatten_rebuild(self):
+        out = self.root / "arch build"
+        self.call("scripts/pkgbuild-dir.sh", out)
+        name, version, release = self.call(
+            "bash", "-c", 'source PKGBUILD && echo "$pkgname $pkgver $pkgrel"'
+        ).split()
+        package = f"{name}-{version}-{release}-{platform.machine()}.pkg.tar.zst"
+        remove = [package, package + ".sig", f"{name}-0.1.7rc2-1-aarch64.pkg.tar.xz",
+                  f"{name}-0.2.3alpha4-2-x86_64.pkg.tar.zst.sig"]
+        keep = [out / f"{name}-{version}.tar.gz", out / ("other-" + package),
+                out / f"{name}-tools-1.0-1-x86_64.pkg.tar.zst",
+                out / (package + ".backup"), self.root / package]
+        for filename in remove:
+            (out / filename).touch()
+        for path in keep:
+            path.write_bytes(b"keep")
+        output = self.call("scripts/pkgbuild-dir.sh", out)
+        for filename in remove:
+            self.assertFalse((out / filename).exists(), filename)
+        for path in keep:
+            self.assertEqual(path.read_bytes(), b"keep")
+        self.assertEqual(shlex.split(output.splitlines()[-1]),
+                         ["cd", str(out), "&&", "makepkg", "-si"])
+
+    def test_flatten_rejects_unsafe_paths(self):
+        alias = self.root / "alias"
+        target = self.root / "empty"
+        target.mkdir()
+        alias.symlink_to(target)
+        for path in (self.root, alias, f"{alias}/"):
+            with self.subTest(path=path):
+                self.call("scripts/pkgbuild-dir.sh", path, success=False)
+        self.assertEqual(list(target.iterdir()), [])
+
     def test_retired_files(self):
         patches = self.root / "patches"
         patches.unlink()
@@ -75,10 +124,25 @@ class ScriptTests(unittest.TestCase):
         (out / "src").mkdir()
         self.call("scripts/pkgbuild-dir.sh", out)
         self.assertFalse((out / "old.patch").exists())
-        self.assertEqual((out / "edited.patch").read_text(), "local")
+        self.assertFalse((out / "edited.patch").exists())
         self.assertTrue((out / "link.patch").is_symlink())
         for name in ("keep.patch", "mine.patch", "old.pkg.tar.zst", "src"):
             self.assertTrue((out / name).exists())
+
+    def test_flatten_manifest_rejects_paths(self):
+        out = self.root / "pkgbuild"
+        out.mkdir()
+        marker = out / ".dsh-pkgbuild-dir"
+        marker.symlink_to("missing")
+        self.call("scripts/pkgbuild-dir.sh", success=False)
+        marker.unlink()
+        marker.write_text("../outside.patch\nnotes.txt\n")
+        outside = self.root / "outside.patch"
+        outside.touch()
+        (out / "notes.txt").touch()
+        self.call("scripts/pkgbuild-dir.sh")
+        self.assertTrue(outside.is_file())
+        self.assertTrue((out / "notes.txt").is_file())
 
     def test_check_patches_in_order(self):
         self.call("git", "init", "-q", self.upstream)

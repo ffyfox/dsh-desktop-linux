@@ -15,7 +15,7 @@
 # （assets/tray-linux.png，见 PKGBUILD 的 source 说明）。
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 OUT="${1:-$ROOT/pkgbuild}"
 
 [[ -f "$ROOT/PKGBUILD" ]] || { echo "找不到 $ROOT/PKGBUILD" >&2; exit 1; }
@@ -28,7 +28,7 @@ if (( ${#patches[@]} == 0 )); then
   exit 1
 fi
 
-# 只更新本脚本生成的文件，保留 makepkg 缓存、构建产物及用户自己的文件。
+# 默认目录可直接复用。自定义目录必须为空或有生成清单。
 marker=".dsh-pkgbuild-dir"
 if [[ -L "${OUT%/}" ]]; then
   echo "错误：输出目录不能是符号链接：$OUT" >&2
@@ -40,10 +40,15 @@ if [[ "$OUT" == "$ROOT" || "$OUT" == / || "$ROOT" == "$OUT/"* ]]; then
   echo "错误：输出目录不能是仓库根目录或上级目录：$OUT" >&2
   exit 1
 fi
-if [[ ! -f "$OUT/$marker" || -L "$OUT/$marker" ]]; then
+
+if [[ -L "$OUT/$marker" || ( -e "$OUT/$marker" && ! -f "$OUT/$marker" ) ]]; then
+  echo "错误：生成标记不是普通文件：$OUT/$marker" >&2
+  exit 1
+fi
+if [[ "$OUT" != "$ROOT/pkgbuild" && ! -f "$OUT/$marker" ]]; then
   occupied="$(find "$OUT" -mindepth 1 -maxdepth 1 -printf x -quit)"
   if [[ -n "$occupied" ]]; then
-    echo "错误：$OUT 非空且没有生成标记，请另选空目录或先移走原目录" >&2
+    echo "错误：自定义目录 $OUT 非空且没有生成清单，请另选空目录" >&2
     exit 1
   fi
 fi
@@ -62,41 +67,40 @@ fi
 # PKGBUILD 的 source= 说了算（scripts/apply-patches.sh 的 ASSETS 是同一批资产的另一条路径）。
 assets=("$ROOT"/assets/*.png)
 files+=("${assets[@]}")
-# 清单只记录脚本复制的文件。旧版的空标记没有可追溯的记录，首次升级不猜测。
+
+# 生成目录中的副本可替换。只按上次清单清理退役文件，不触碰其他文件。
+cp --remove-destination -t "$OUT" -- "${files[@]}"
 manifest="$(mktemp "$OUT/$marker.XXXXXX")"
 trap 'rm -f -- "$manifest"' EXIT
 declare -A current=()
-for file in "${files[@]}"; do
-  name="${file##*/}"
-  cp --remove-destination -T -- "$file" "$OUT/$name"
+for name in "${files[@]##*/}"; do
   current["$name"]=1
-done
-(
-  cd "$OUT"
-  sha256sum -- "${!current[@]}" > "$manifest"
-  if [[ -f "$marker" ]]; then
-    while read -r hash name; do
-      # 仅清理已退役且内容未变的本地 source。拒绝路径、链接和非托管类型。
-      [[ "$hash" =~ ^[0-9a-f]{64}$ && "$name" =~ ^[[:alnum:]_.+-]+\.(patch|png|install)$ ]] || continue
-      [[ ! -v current[$name] && -f "$name" && ! -L "$name" ]] || continue
-      if [[ "$(sha256sum -- "$name")" == "$hash  $name" ]]; then
-        rm -- "$name"
-      else
-        echo "保留已修改的旧文件：$name" >&2
-      fi
-    done < "$marker"
-  fi
-)
+  printf '%s\n' "$name"
+done > "$manifest"
+if [[ -f "$OUT/$marker" ]]; then
+  while IFS= read -r name; do
+    [[ "$name" =~ ^[[:alnum:]_.+-]+\.(patch|png|install)$ ]] || continue
+    if [[ ! -v current[$name] && -f "$OUT/$name" && ! -L "$OUT/$name" ]]; then
+      rm -- "$OUT/$name"
+    fi
+  done < "$OUT/$marker"
+fi
 mv -fT -- "$manifest" "$OUT/$marker"
+
+# makepkg -si 会复用旧包。清理本项目各版本的 Arch 包和签名，避开同前缀的其他包及备份。
+pkg_suffix='[0-9][[:alnum:].+_]*-[0-9]+(\.[0-9]+)?-(x86_64|aarch64)\.pkg\.tar'
+compression='(\.(zst|xz|gz|bz2|lz4|lrz|lzo|Z|lz))?'
+for package in "$OUT"/*.pkg.tar*; do
+  [[ -f "$package" && ! -L "$package" ]] || continue
+  [[ "${package##*/}" =~ ^"$pkgname_parsed"-$pkg_suffix$compression(\.sig)?$ ]] || continue
+  echo "清理旧包或签名：$package"
+  rm -- "$package"
+done
 
 echo "==> 已摊平 ${#patches[@]} 个补丁、${#assets[@]} 个本地资产到 $OUT"
 
-cat <<EOF
-
-下一步：
-  cd "$OUT"
-  makepkg -C -s --nocheck             # -C：构建前先清 \$srcdir
-
-注意：本包只出未打包目录（package:linux:x64:unsigned:dir），不打 AppImage/deb/rpm，
-所以不需要 DSH_DESKTOP_LINUX_MAINTAINER / _HOMEPAGE。
-EOF
+echo "若自定义 PKGDEST 且已有同名包，请给 makepkg 加 -f 强制重建。"
+echo "仅构建 Arch 包："
+printf '  cd %q && makepkg -C -s --nocheck\n' "$OUT"
+echo "构建并安装 Arch 包："
+printf '  cd %q && makepkg -si\n' "$OUT"

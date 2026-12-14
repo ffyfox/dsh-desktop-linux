@@ -123,8 +123,6 @@ deb / rpm 的 `Maintainer` 与 `Homepage` 由 `build.sh` 导出 `DSH_DESKTOP_LIN
 cd pkgbuild && makepkg -si
 ```
 
-若 `pkgbuild/` 由旧版脚本生成，请先移走该目录。新版脚本再次运行时会保留构建产物和缓存。
-
 支持 `x86_64` 与 `aarch64`（需在对应架构下原生构建）。
 
 ## 实现机制
