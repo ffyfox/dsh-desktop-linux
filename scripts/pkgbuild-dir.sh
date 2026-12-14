@@ -41,28 +41,22 @@ if [[ "$OUT" == "$ROOT" || "$OUT" == / || "$ROOT" == "$OUT/"* ]]; then
   exit 1
 fi
 
-# 旧版没有清单。只在默认目录按历史包名和配套的 .install 识别，不执行旧 PKGBUILD。
-is_legacy_output() {
-  local pkg
-  [[ "$OUT" == "$ROOT/pkgbuild" && -f "$OUT/PKGBUILD" && ! -L "$OUT/PKGBUILD" ]] || return 1
-  for pkg in dsh-desktop-linux deepseek-harness-desktop; do
-    if [[ -f "$OUT/$pkg.install" && ! -L "$OUT/$pkg.install" ]] &&
-       grep -Fxq "pkgname=$pkg" "$OUT/PKGBUILD"; then
-      return 0
-    fi
-  done
-  return 1
-}
-
 if [[ -L "$OUT/$marker" || ( -e "$OUT/$marker" && ! -f "$OUT/$marker" ) ]]; then
   echo "错误：生成标记不是普通文件：$OUT/$marker" >&2
   exit 1
 fi
 if [[ ! -f "$OUT/$marker" ]]; then
   occupied="$(find "$OUT" -mindepth 1 -maxdepth 1 -printf x -quit)"
-  if [[ -n "$occupied" ]] && ! is_legacy_output; then
-    echo "错误：无法确认 $OUT 是本项目生成的目录，请另选空目录" >&2
-    exit 1
+  if [[ -n "$occupied" ]]; then
+    # 无清单的旧版只认默认目录，读取历史包名但不执行旧 PKGBUILD。
+    legacy=""
+    if [[ "$OUT" == "$ROOT/pkgbuild" && -f "$OUT/PKGBUILD" && ! -L "$OUT/PKGBUILD" ]]; then
+      legacy="$(sed -En 's/^pkgname=(dsh-desktop-linux|deepseek-harness-desktop)$/\1/p' "$OUT/PKGBUILD")"
+    fi
+    if [[ -z "$legacy" || ! -f "$OUT/$legacy.install" || -L "$OUT/$legacy.install" ]]; then
+      echo "错误：无法确认 $OUT 是本项目生成的目录，请另选空目录" >&2
+      exit 1
+    fi
   fi
 fi
 
@@ -80,31 +74,26 @@ fi
 # PKGBUILD 的 source= 说了算（scripts/apply-patches.sh 的 ASSETS 是同一批资产的另一条路径）。
 assets=("$ROOT"/assets/*.png)
 files+=("${assets[@]}")
-# 清单只记录脚本复制的文件。旧版的空标记没有可追溯的记录，首次升级不猜测。
+
+# 生成目录中的副本可替换。只按上次清单清理退役文件，不触碰其他文件。
+cp --remove-destination -t "$OUT" -- "${files[@]}"
 manifest="$(mktemp "$OUT/$marker.XXXXXX")"
 trap 'rm -f -- "$manifest"' EXIT
 declare -A current=()
-for file in "${files[@]}"; do
-  name="${file##*/}"
-  cp --remove-destination -T -- "$file" "$OUT/$name"
+for name in "${files[@]##*/}"; do
   current["$name"]=1
-done
-(
-  cd "$OUT"
-  sha256sum -- "${!current[@]}" > "$manifest"
-  if [[ -f "$marker" ]]; then
-    while read -r hash name; do
-      # 仅清理已退役且内容未变的本地 source。拒绝路径、链接和非托管类型。
-      [[ "$hash" =~ ^[0-9a-f]{64}$ && "$name" =~ ^[[:alnum:]_.+-]+\.(patch|png|install)$ ]] || continue
-      [[ ! -v current[$name] && -f "$name" && ! -L "$name" ]] || continue
-      if [[ "$(sha256sum -- "$name")" == "$hash  $name" ]]; then
-        rm -- "$name"
-      else
-        echo "保留已修改的旧文件：$name" >&2
-      fi
-    done < "$marker"
-  fi
-)
+  printf '%s\n' "$name"
+done > "$manifest"
+if [[ -f "$OUT/$marker" ]]; then
+  while IFS= read -r entry; do
+    # 兼容旧清单的 SHA-256 前缀，只接受单个本地文件名。
+    [[ "$entry" =~ ^([0-9a-f]{64}[[:space:]]{2})?([[:alnum:]_.+-]+\.(patch|png|install))$ ]] || continue
+    name="${BASH_REMATCH[2]}"
+    if [[ ! -v current[$name] && -f "$OUT/$name" && ! -L "$OUT/$name" ]]; then
+      rm -- "$OUT/$name"
+    fi
+  done < "$OUT/$marker"
+fi
 mv -fT -- "$manifest" "$OUT/$marker"
 
 # makepkg -si 遇到同名成品会直接安装。只清理本机当前版本，保留源码包和其他构建。

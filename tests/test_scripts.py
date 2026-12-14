@@ -73,7 +73,7 @@ class ScriptTests(unittest.TestCase):
                     self.assertEqual(out.stat().st_ino, inode)
                     self.assertFalse(list(self.root.rglob("ran-old-build")))
                     self.assertEqual((out / "PKGBUILD").read_bytes(), (ROOT / "PKGBUILD").read_bytes())
-                    self.assertIn("  PKGBUILD\n", (out / ".dsh-pkgbuild-dir").read_text())
+                    self.assertIn("PKGBUILD", (out / ".dsh-pkgbuild-dir").read_text().splitlines())
                     for name in keep:
                         self.assertEqual((out / name).read_bytes(), b"preserve")
                 shutil.rmtree(out)
@@ -168,10 +168,30 @@ class ScriptTests(unittest.TestCase):
         (out / "src").mkdir()
         self.call("scripts/pkgbuild-dir.sh", out)
         self.assertFalse((out / "old.patch").exists())
-        self.assertEqual((out / "edited.patch").read_text(), "local")
+        self.assertFalse((out / "edited.patch").exists())
         self.assertTrue((out / "link.patch").is_symlink())
         for name in ("keep.patch", "mine.patch", "old.pkg.tar.zst", "src"):
             self.assertTrue((out / name).exists())
+
+    def test_flatten_upgrades_hash_manifest(self):
+        out = self.root / "pkgbuild"
+        out.mkdir()
+        marker = out / ".dsh-pkgbuild-dir"
+        old_hash = "0" * 64
+        marker.write_text(f"{old_hash}  retired.png\n{old_hash}  ../outside.patch\n"
+                          "invalid  unrelated.patch\nnotes.txt\n")
+        (out / "retired.png").write_text("edited")
+        keep = [self.root / "outside.patch", out / "unrelated.patch", out / "notes.txt"]
+        for path in keep:
+            path.touch()
+        self.call("scripts/pkgbuild-dir.sh")
+        self.assertFalse((out / "retired.png").exists())
+        for path in keep:
+            self.assertTrue(path.is_file())
+        names = marker.read_text().splitlines()
+        self.assertEqual(set(names), {p.name for p in out.iterdir()} - {marker.name, "unrelated.patch", "notes.txt"})
+        self.call("scripts/pkgbuild-dir.sh")
+        self.assertEqual(names, marker.read_text().splitlines())
 
     def test_check_patches_in_order(self):
         self.call("git", "init", "-q", self.upstream)
