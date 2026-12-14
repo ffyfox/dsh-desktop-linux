@@ -15,7 +15,7 @@
 # （assets/tray-linux.png，见 PKGBUILD 的 source 说明）。
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 OUT="${1:-$ROOT/pkgbuild}"
 
 [[ -f "$ROOT/PKGBUILD" ]] || { echo "找不到 $ROOT/PKGBUILD" >&2; exit 1; }
@@ -40,10 +40,28 @@ if [[ "$OUT" == "$ROOT" || "$OUT" == / || "$ROOT" == "$OUT/"* ]]; then
   echo "错误：输出目录不能是仓库根目录或上级目录：$OUT" >&2
   exit 1
 fi
-if [[ ! -f "$OUT/$marker" || -L "$OUT/$marker" ]]; then
+
+# 旧版没有清单。只在默认目录按历史包名和配套的 .install 识别，不执行旧 PKGBUILD。
+is_legacy_output() {
+  local pkg
+  [[ "$OUT" == "$ROOT/pkgbuild" && -f "$OUT/PKGBUILD" && ! -L "$OUT/PKGBUILD" ]] || return 1
+  for pkg in dsh-desktop-linux deepseek-harness-desktop; do
+    if [[ -f "$OUT/$pkg.install" && ! -L "$OUT/$pkg.install" ]] &&
+       grep -Fxq "pkgname=$pkg" "$OUT/PKGBUILD"; then
+      return 0
+    fi
+  done
+  return 1
+}
+
+if [[ -L "$OUT/$marker" || ( -e "$OUT/$marker" && ! -f "$OUT/$marker" ) ]]; then
+  echo "错误：生成标记不是普通文件：$OUT/$marker" >&2
+  exit 1
+fi
+if [[ ! -f "$OUT/$marker" ]]; then
   occupied="$(find "$OUT" -mindepth 1 -maxdepth 1 -printf x -quit)"
-  if [[ -n "$occupied" ]]; then
-    echo "错误：$OUT 非空且没有生成标记，请另选空目录或先移走原目录" >&2
+  if [[ -n "$occupied" ]] && ! is_legacy_output; then
+    echo "错误：无法确认 $OUT 是本项目生成的目录，请另选空目录" >&2
     exit 1
   fi
 fi

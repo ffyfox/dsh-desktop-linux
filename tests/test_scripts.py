@@ -57,6 +57,54 @@ class ScriptTests(unittest.TestCase):
         self.assertTrue(sentinel.is_file())
         self.assertEqual((out / "PKGBUILD").read_bytes(), (ROOT / "PKGBUILD").read_bytes())
 
+    def test_flatten_legacy_default_in_place(self):
+        out = self.root / "pkgbuild"
+        for pkg in ("dsh-desktop-linux", "deepseek-harness-desktop"):
+            with self.subTest(pkg=pkg):
+                out.mkdir()
+                inode = out.stat().st_ino
+                (out / "PKGBUILD").write_text(f"pkgname={pkg}\ntouch ran-old-build\n")
+                (out / f"{pkg}.install").touch()
+                keep = ["cached.tar.gz", "old.pkg.tar.zst", "retired.patch", ".keep"]
+                for name in keep:
+                    (out / name).write_bytes(b"preserve")
+                for _ in range(2):
+                    self.call("scripts/pkgbuild-dir.sh")
+                    self.assertEqual(out.stat().st_ino, inode)
+                    self.assertFalse(list(self.root.rglob("ran-old-build")))
+                    self.assertEqual((out / "PKGBUILD").read_bytes(), (ROOT / "PKGBUILD").read_bytes())
+                    self.assertIn("  PKGBUILD\n", (out / ".dsh-pkgbuild-dir").read_text())
+                    for name in keep:
+                        self.assertEqual((out / name).read_bytes(), b"preserve")
+                shutil.rmtree(out)
+
+    def test_flatten_rejects_unrecognized_legacy_output(self):
+        out = self.root / "pkgbuild"
+        out.mkdir()
+        pkgbuild = out / "PKGBUILD"
+        install = out / "dsh-desktop-linux.install"
+        pkgbuild.write_text("pkgname=dsh-desktop-linux\n")
+        self.call("scripts/pkgbuild-dir.sh", success=False)
+        install.symlink_to(ROOT / install.name)
+        self.call("scripts/pkgbuild-dir.sh", success=False)
+        install.unlink()
+        install.touch()
+        pkgbuild.write_text("pkgname=another-project\n")
+        self.call("scripts/pkgbuild-dir.sh", success=False)
+        self.assertEqual(pkgbuild.read_text(), "pkgname=another-project\n")
+        pkgbuild.unlink()
+        pkgbuild.symlink_to(ROOT / "PKGBUILD")
+        self.call("scripts/pkgbuild-dir.sh", success=False)
+        pkgbuild.unlink()
+        pkgbuild.write_text("pkgname=dsh-desktop-linux\n")
+        marker = out / ".dsh-pkgbuild-dir"
+        marker.symlink_to("missing")
+        self.call("scripts/pkgbuild-dir.sh", success=False)
+        marker.unlink()
+        custom = out.rename(self.root / "custom")
+        self.call("scripts/pkgbuild-dir.sh", custom, success=False)
+        self.assertEqual(set(custom.iterdir()), {custom / pkgbuild.name, custom / install.name})
+
     def test_flatten_rebuild(self):
         out = self.root / "arch build"
         self.call("scripts/pkgbuild-dir.sh", out)
