@@ -28,7 +28,7 @@ if (( ${#patches[@]} == 0 )); then
   exit 1
 fi
 
-# 只在空目录或已识别的构建目录中更新文件。
+# 默认目录可直接复用。自定义目录必须为空或有生成清单。
 marker=".dsh-pkgbuild-dir"
 if [[ -L "${OUT%/}" ]]; then
   echo "错误：输出目录不能是符号链接：$OUT" >&2
@@ -45,18 +45,11 @@ if [[ -L "$OUT/$marker" || ( -e "$OUT/$marker" && ! -f "$OUT/$marker" ) ]]; then
   echo "错误：生成标记不是普通文件：$OUT/$marker" >&2
   exit 1
 fi
-if [[ ! -f "$OUT/$marker" ]]; then
+if [[ "$OUT" != "$ROOT/pkgbuild" && ! -f "$OUT/$marker" ]]; then
   occupied="$(find "$OUT" -mindepth 1 -maxdepth 1 -printf x -quit)"
   if [[ -n "$occupied" ]]; then
-    # 无清单的旧版只认默认目录，读取历史包名但不执行旧 PKGBUILD。
-    legacy=""
-    if [[ "$OUT" == "$ROOT/pkgbuild" && -f "$OUT/PKGBUILD" && ! -L "$OUT/PKGBUILD" ]]; then
-      legacy="$(sed -En 's/^pkgname=(dsh-desktop-linux|deepseek-harness-desktop)$/\1/p' "$OUT/PKGBUILD")"
-    fi
-    if [[ -z "$legacy" || ! -f "$OUT/$legacy.install" || -L "$OUT/$legacy.install" ]]; then
-      echo "错误：无法确认 $OUT 是本项目生成的目录，请另选空目录" >&2
-      exit 1
-    fi
+    echo "错误：自定义目录 $OUT 非空且没有生成清单，请另选空目录" >&2
+    exit 1
   fi
 fi
 
@@ -85,10 +78,8 @@ for name in "${files[@]##*/}"; do
   printf '%s\n' "$name"
 done > "$manifest"
 if [[ -f "$OUT/$marker" ]]; then
-  while IFS= read -r entry; do
-    # 兼容旧清单的 SHA-256 前缀，只接受单个本地文件名。
-    [[ "$entry" =~ ^([0-9a-f]{64}[[:space:]]{2})?([[:alnum:]_.+-]+\.(patch|png|install))$ ]] || continue
-    name="${BASH_REMATCH[2]}"
+  while IFS= read -r name; do
+    [[ "$name" =~ ^[[:alnum:]_.+-]+\.(patch|png|install)$ ]] || continue
     if [[ ! -v current[$name] && -f "$OUT/$name" && ! -L "$OUT/$name" ]]; then
       rm -- "$OUT/$name"
     fi
@@ -96,21 +87,14 @@ if [[ -f "$OUT/$marker" ]]; then
 fi
 mv -fT -- "$manifest" "$OUT/$marker"
 
-# makepkg -si 遇到同名成品会直接安装。只清理本机当前版本，保留源码包和其他构建。
-version="$(sed -n 's/^pkgver=//p' "$ROOT/PKGBUILD")"
-release="$(sed -n 's/^pkgrel=//p' "$ROOT/PKGBUILD")"
-base="$pkgname_parsed-$version-$release-$(uname -m).pkg.tar"
-if [[ "$base" == */* || -z "$pkgname_parsed" || -z "$version" || -z "$release" ]]; then
-  echo "错误：无法确定当前 Arch 包名，未清理旧包" >&2
-  exit 1
-fi
-for package in "$OUT/$base"{,.zst,.xz,.gz,.bz2,.lz4,.lrz,.lzo,.Z,.lz}; do
-  [[ -f "$package" ]] || continue
-  echo "清理同名旧包：$package"
+# makepkg -si 会复用旧包。清理本项目各版本的 Arch 包和签名，避开同前缀的其他包及备份。
+pkg_suffix='[0-9][[:alnum:].+_]*-[0-9]+(\.[0-9]+)?-(x86_64|aarch64)\.pkg\.tar'
+compression='(\.(zst|xz|gz|bz2|lz4|lrz|lzo|Z|lz))?'
+for package in "$OUT"/*.pkg.tar*; do
+  [[ -f "$package" && ! -L "$package" ]] || continue
+  [[ "${package##*/}" =~ ^"$pkgname_parsed"-$pkg_suffix$compression(\.sig)?$ ]] || continue
+  echo "清理旧包或签名：$package"
   rm -- "$package"
-  if [[ -f "$package.sig" ]]; then
-    rm -- "$package.sig"
-  fi
 done
 
 echo "==> 已摊平 ${#patches[@]} 个补丁、${#assets[@]} 个本地资产到 $OUT"

@@ -57,85 +57,41 @@ class ScriptTests(unittest.TestCase):
         self.assertTrue(sentinel.is_file())
         self.assertEqual((out / "PKGBUILD").read_bytes(), (ROOT / "PKGBUILD").read_bytes())
 
-    def test_flatten_legacy_default_in_place(self):
-        out = self.root / "pkgbuild"
-        for pkg in ("dsh-desktop-linux", "deepseek-harness-desktop"):
-            with self.subTest(pkg=pkg):
-                out.mkdir()
-                inode = out.stat().st_ino
-                (out / "PKGBUILD").write_text(f"pkgname={pkg}\ntouch ran-old-build\n")
-                (out / f"{pkg}.install").touch()
-                keep = ["cached.tar.gz", "old.pkg.tar.zst", "retired.patch", ".keep"]
-                for name in keep:
-                    (out / name).write_bytes(b"preserve")
-                for _ in range(2):
-                    self.call("scripts/pkgbuild-dir.sh")
-                    self.assertEqual(out.stat().st_ino, inode)
-                    self.assertFalse(list(self.root.rglob("ran-old-build")))
-                    self.assertEqual((out / "PKGBUILD").read_bytes(), (ROOT / "PKGBUILD").read_bytes())
-                    self.assertIn("PKGBUILD", (out / ".dsh-pkgbuild-dir").read_text().splitlines())
-                    for name in keep:
-                        self.assertEqual((out / name).read_bytes(), b"preserve")
-                shutil.rmtree(out)
-
-    def test_flatten_rejects_unrecognized_legacy_output(self):
+    def test_flatten_default_in_place(self):
         out = self.root / "pkgbuild"
         out.mkdir()
-        pkgbuild = out / "PKGBUILD"
-        install = out / "dsh-desktop-linux.install"
-        pkgbuild.write_text("pkgname=dsh-desktop-linux\n")
-        self.call("scripts/pkgbuild-dir.sh", success=False)
-        install.symlink_to(ROOT / install.name)
-        self.call("scripts/pkgbuild-dir.sh", success=False)
-        install.unlink()
-        install.touch()
-        pkgbuild.write_text("pkgname=another-project\n")
-        self.call("scripts/pkgbuild-dir.sh", success=False)
-        self.assertEqual(pkgbuild.read_text(), "pkgname=another-project\n")
-        pkgbuild.unlink()
-        pkgbuild.symlink_to(ROOT / "PKGBUILD")
-        self.call("scripts/pkgbuild-dir.sh", success=False)
-        pkgbuild.unlink()
-        pkgbuild.write_text("pkgname=dsh-desktop-linux\n")
-        marker = out / ".dsh-pkgbuild-dir"
-        marker.symlink_to("missing")
-        self.call("scripts/pkgbuild-dir.sh", success=False)
-        marker.unlink()
-        custom = out.rename(self.root / "custom")
-        self.call("scripts/pkgbuild-dir.sh", custom, success=False)
-        self.assertEqual(set(custom.iterdir()), {custom / pkgbuild.name, custom / install.name})
+        inode = out.stat().st_ino
+        (out / "PKGBUILD").write_text("touch ran-old-build\n")
+        (out / "cached.tar.gz").write_bytes(b"cache")
+        for _ in range(2):
+            self.call("scripts/pkgbuild-dir.sh")
+            self.assertEqual(out.stat().st_ino, inode)
+            self.assertFalse(list(self.root.rglob("ran-old-build")))
+            self.assertEqual((out / "PKGBUILD").read_bytes(), (ROOT / "PKGBUILD").read_bytes())
+            self.assertEqual((out / "cached.tar.gz").read_bytes(), b"cache")
+            self.assertIn("PKGBUILD", (out / ".dsh-pkgbuild-dir").read_text().splitlines())
 
     def test_flatten_rebuild(self):
         out = self.root / "arch build"
         self.call("scripts/pkgbuild-dir.sh", out)
-        # 修改构建输入但不升版本，makepkg -si 不能再复用同名旧包。
-        pkgbuild = self.root / "PKGBUILD"
-        pkgbuild.unlink()
-        pkgbuild.write_bytes((ROOT / "PKGBUILD").read_bytes() + b"\n# rebuild\n")
         name, version, release = self.call(
             "bash", "-c", 'source PKGBUILD && echo "$pkgname $pkgver $pkgrel"'
         ).split()
-        arch = platform.machine()
-        other = "aarch64" if arch == "x86_64" else "x86_64"
-        package = out / f"{name}-{version}-{release}-{arch}.pkg.tar.zst"
-        signature = out / f"{package.name}.sig"
-        signature.touch()
-        keep = [out / f"{name}-{version}-{release}-{other}.pkg.tar.zst",
-                out / f"{name}-{version}-{release}0-{arch}.pkg.tar.zst",
-                out / f"other-{version}-{release}-{arch}.pkg.tar.zst",
-                out / f"{package.name}.backup", self.root / package.name]
+        package = f"{name}-{version}-{release}-{platform.machine()}.pkg.tar.zst"
+        remove = [package, package + ".sig", f"{name}-0.1.7rc2-1-aarch64.pkg.tar.xz",
+                  f"{name}-0.2.3alpha4-2-x86_64.pkg.tar.zst.sig"]
+        keep = [out / f"{name}-{version}.tar.gz", out / ("other-" + package),
+                out / f"{name}-tools-1.0-1-x86_64.pkg.tar.zst",
+                out / (package + ".backup"), self.root / package]
+        for filename in remove:
+            (out / filename).touch()
         for path in keep:
             path.write_bytes(b"keep")
-        archive = out / f"{name}-{version}.tar.gz"
-        package.write_bytes(b"previous build")
-        archive.write_bytes(b"cached source")
         output = self.call("scripts/pkgbuild-dir.sh", out)
-        self.assertEqual((out / "PKGBUILD").read_bytes(), pkgbuild.read_bytes())
-        self.assertFalse(package.exists())
-        self.assertFalse(signature.exists())
+        for filename in remove:
+            self.assertFalse((out / filename).exists(), filename)
         for path in keep:
             self.assertEqual(path.read_bytes(), b"keep")
-        self.assertEqual(archive.read_bytes(), b"cached source")
         self.assertEqual(shlex.split(output.splitlines()[-1]),
                          ["cd", str(out), "&&", "makepkg", "-si"])
 
@@ -173,25 +129,20 @@ class ScriptTests(unittest.TestCase):
         for name in ("keep.patch", "mine.patch", "old.pkg.tar.zst", "src"):
             self.assertTrue((out / name).exists())
 
-    def test_flatten_upgrades_hash_manifest(self):
+    def test_flatten_manifest_rejects_paths(self):
         out = self.root / "pkgbuild"
         out.mkdir()
         marker = out / ".dsh-pkgbuild-dir"
-        old_hash = "0" * 64
-        marker.write_text(f"{old_hash}  retired.png\n{old_hash}  ../outside.patch\n"
-                          "invalid  unrelated.patch\nnotes.txt\n")
-        (out / "retired.png").write_text("edited")
-        keep = [self.root / "outside.patch", out / "unrelated.patch", out / "notes.txt"]
-        for path in keep:
-            path.touch()
+        marker.symlink_to("missing")
+        self.call("scripts/pkgbuild-dir.sh", success=False)
+        marker.unlink()
+        marker.write_text("../outside.patch\nnotes.txt\n")
+        outside = self.root / "outside.patch"
+        outside.touch()
+        (out / "notes.txt").touch()
         self.call("scripts/pkgbuild-dir.sh")
-        self.assertFalse((out / "retired.png").exists())
-        for path in keep:
-            self.assertTrue(path.is_file())
-        names = marker.read_text().splitlines()
-        self.assertEqual(set(names), {p.name for p in out.iterdir()} - {marker.name, "unrelated.patch", "notes.txt"})
-        self.call("scripts/pkgbuild-dir.sh")
-        self.assertEqual(names, marker.read_text().splitlines())
+        self.assertTrue(outside.is_file())
+        self.assertTrue((out / "notes.txt").is_file())
 
     def test_check_patches_in_order(self):
         self.call("git", "init", "-q", self.upstream)
