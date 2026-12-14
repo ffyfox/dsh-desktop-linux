@@ -129,6 +129,33 @@ class PackagingTests(unittest.TestCase):
         self.assertEqual(report["env"]["ARCH_PACKAGE"], checked)
         self.assertIn('namcap "$ARCH_PACKAGE"', report["run"])
 
+    def test_ui_metric_streams(self):
+        # 用两次采样代替真实轮询。失败时即使 stdout 仍有合法值，也不能判通过。
+        probe = r"""
+source "$1"
+seq() { echo '1 2'; }
+sleep() { :; }
+ok() { echo "PASS $1"; }
+bad() { echo "FAIL $1"; }
+ui_metric() {
+    if [[ "$2" == nodes ]]; then echo 123; else echo true; fi
+    if [[ "$MODE" == error ]]; then
+        echo "probe failed: $2" >&2
+        return 3
+    fi
+    echo 'Node warning' >&2
+}
+verify_ui 0 "$PWD/ui.err"
+"""
+        command = ["bash", "-uc", probe, "_", ROOT / "scripts/verify-desktop.sh"]
+        output = self.call(*command, MODE="warning")
+        self.assertEqual(output.count("PASS "), 3, output)
+        self.assertNotIn("Node warning", output)
+        output = self.call(*command, MODE="error")
+        self.assertEqual(output.count("FAIL "), 3, output)
+        for metric in ("nodes", "titlebar", "menu"):
+            self.assertIn(f"probe failed: {metric}", output)
+
     def test_ui_diagnostic(self):
         # 拦截本进程内的 fetch，不需要浏览器或监听端口。
         fixture = self.root / "probe.mjs"

@@ -35,10 +35,11 @@ ui_metric() {
 }
 
 verify_ui() {
-  local port="$1" cur_nodes="" prev_nodes="" app_nodes="" has_titlebar has_menu
+  # 每次覆盖上一次诊断。成功时只解析 stdout，失败时丢弃可能不完整的值。
+  local port="$1" err="$2" cur_nodes="" prev_nodes="" app_nodes="" has_titlebar has_menu
   # 主窗口加载完成后，连续两次采样的节点数应当稳定。
   for _ in $(seq 1 60); do
-    cur_nodes="$(ui_metric "$port" nodes 2>&1)"
+    cur_nodes="$(ui_metric "$port" nodes 2>"$err")" || cur_nodes=""
     if [[ "$cur_nodes" =~ ^[0-9]+$ ]] && (( cur_nodes > 100 )) && [[ "$cur_nodes" == "$prev_nodes" ]]; then
       app_nodes="$cur_nodes"
       break
@@ -49,19 +50,19 @@ verify_ui() {
   if [[ -n "$app_nodes" ]]; then
     ok "dsh-app:// 加载出了 UI（$app_nodes 个 DOM 节点，已稳定）"
   else
-    bad "dsh-app:// 没有渲染出 UI（最后一次探测：${cur_nodes:-无输出}）"
+    bad "dsh-app:// 没有渲染出 UI（最后一次探测：${cur_nodes:-$(<"$err")}）"
   fi
-  has_titlebar="$(ui_metric "$port" titlebar 2>&1)"
+  has_titlebar="$(ui_metric "$port" titlebar 2>"$err")" || has_titlebar=""
   if [[ "$has_titlebar" == true ]]; then
     ok "0016：Linux 自绘标题栏标记在场（data-windows-titlebar）"
   else
-    bad "0016：主窗口没有 data-windows-titlebar（拿到 ${has_titlebar:-空}）"
+    bad "0016：主窗口没有 data-windows-titlebar（拿到 ${has_titlebar:-$(<"$err")}）"
   fi
-  has_menu="$(ui_metric "$port" menu 2>&1)"
+  has_menu="$(ui_metric "$port" menu 2>"$err")" || has_menu=""
   if [[ "$has_menu" == true ]]; then
     ok "0016：页内 caption 菜单宿主已挂载（[data-windows-menu]）"
   else
-    bad "0016：页内 caption 菜单宿主缺失（拿到 ${has_menu:-空}）"
+    bad "0016：页内 caption 菜单宿主缺失（拿到 ${has_menu:-$(<"$err")}）"
   fi
 }
 

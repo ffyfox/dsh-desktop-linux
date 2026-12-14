@@ -358,7 +358,7 @@ if (( RUNTIME )); then
     skip "没有显示器（WAYLAND_DISPLAY 与 DISPLAY 都为空）"
   else
     APP="$UNPACKED/deepseek-harness"
-    LIVE="$(mktemp -d /tmp/dsh-verify-live-XXXXXX)"
+    LIVE="$(mktemp -d /tmp/dsh-verify-live-XXXXXX)" || exit 1
     CDP_PORT=9223
 
     # 已经有别的桌面端在跑不再是障碍。Electron 的单实例锁（apps/desktop/src/single-instance.ts）
@@ -399,7 +399,7 @@ if (( RUNTIME )); then
     if [[ -n "$app_port" ]]; then
       ok "应用起来了，Web Host 在 127.0.0.1:$app_port 监听（--port 0，端口由系统分配）"
 
-      verify_ui "$CDP_PORT"
+      verify_ui "$CDP_PORT" "$LIVE/ui.err"
 
       # Host 必须跑在 primary-runtime 自带的真 Node 上（Electron 的 node 模式下 sharp 会段错误）。
       # 同样只认本次实例的后代：并发跑同构建的另一个实例时，它的 Host 也是这份 PRIMARY_NODE。
