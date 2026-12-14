@@ -8,6 +8,7 @@ import subprocess
 import tarfile
 from pathlib import Path
 
+from ci.pnpm import checked_version, upstream_pnpm
 from ci.release import PKGREL, pkgver_from_tag
 
 root = Path(__file__).resolve().parents[1]
@@ -87,6 +88,10 @@ def check_package(scalars, depends, sources, sha256sums):
     else:
         if pkgver != expected_pkgver:
             meta_errors.append(f"pkgver ({pkgver!r}) 与 _tag ({_tag!r}) 推导值 {expected_pkgver!r} 不一致")
+    try:
+        checked_version(scalars.get("_pnpm_version", ""))
+    except ValueError as error:
+        meta_errors.append(f"_pnpm_version {error}")
     if not re.fullmatch(PKGREL, pkgrel):
         meta_errors.append(f"pkgrel 应为正整数：{pkgrel!r}")
     if not re.match(r"^[0-9a-f]{40}$", _commit):
@@ -458,6 +463,9 @@ def main():
     parser = argparse.ArgumentParser()
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("offline").add_argument("metadata")
+    pnpm = commands.add_parser("pnpm")
+    pnpm.add_argument("metadata")
+    pnpm.add_argument("manifest", type=Path)
     commands.add_parser("assets")
     commands.add_parser("first-member").add_argument("tarball")
     args = parser.parse_args()
@@ -467,6 +475,16 @@ def main():
         check_patches(patches, scalars.get("_tag", ""), scalars.get("_commit", ""))
         check_documents()
         check_workflows()
+    elif args.command == "pnpm":
+        scalars, *_ = read_metadata(args.metadata)
+        try:
+            pinned = checked_version(scalars.get("_pnpm_version", ""))
+            upstream = upstream_pnpm(args.manifest)
+        except (ValueError, OSError) as error:
+            raise SystemExit(f"无法校验 _pnpm_version：{error}") from error
+        if pinned != upstream:
+            raise SystemExit(f"_pnpm_version={pinned} 与上游 packageManager=pnpm@{upstream} 不一致")
+        print(f"_pnpm_version 与上游 packageManager 一致（pnpm@{pinned}）")
     elif args.command == "assets":
         entries = parse_apply_patches_assets()
         if not entries:

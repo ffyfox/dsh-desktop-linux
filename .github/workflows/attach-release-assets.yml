@@ -58,7 +58,7 @@ jobs:
             echo "非法的 run_id：'$RUN_ID'（必须为纯数字）" >&2
             exit 1
           fi
-          python3 tooling/scripts/ci/release.py check-tag -- "$TAG"
+          python3 -B tooling/scripts/ci/release.py check-tag -- "$TAG"
 
           run_json="$(gh api "repos/$REPO/actions/runs/$RUN_ID")"
           run_path="$(jq -r '.path // ""' <<<"$run_json")"
@@ -145,7 +145,7 @@ jobs:
           TAG_SHA: ${{ steps.check.outputs.tag_sha }}
         run: |
           set -euo pipefail
-          python3 tooling/scripts/ci/release.py manifest --tag "$TAG"
+          python3 -B tooling/scripts/ci/release.py manifest --tag "$TAG"
           upload_files=(assets/* SHA256SUMS)
 
           for f in "${upload_files[@]}"; do

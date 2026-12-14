@@ -7,8 +7,18 @@ const expressions = {
 }
 if (!(probe in expressions)) throw new Error('未知的 UI 检查项')
 const pages = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()
-const page = pages.find(t => t.type === 'page' && t.url.startsWith('dsh-app://app'))
-if (!page) process.exit(3)
+const targets = pages.filter(t => t.type === 'page')
+const page = targets.find(t => /^dsh-app:\/\/app(?:[/?#]|$)/.test(t.url))
+if (!page) {
+  // 轮询期间由调用者保留最后一次诊断，避免把查询参数和片段写入日志。
+  const locations = targets.map(t => {
+    if (!URL.canParse(t.url)) return '无效 URL'
+    const url = new URL(t.url)
+    return url.host ? `${url.protocol}//${url.host}${url.pathname}` : url.protocol
+  })
+  console.error('没有找到 dsh-app://app，当前页面：', locations.join(', ') || '无')
+  process.exit(3)
+}
 
 const ws = new WebSocket(page.webSocketDebuggerUrl)
 try {

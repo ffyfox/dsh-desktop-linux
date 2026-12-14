@@ -275,7 +275,29 @@ if [[ -x "$UNPACKED/deepseek-harness" ]]; then
   else
     bad "resources/runtime/cli/bin/dsh 缺失或不可执行（0020）"
   fi
-  verify_command_manager
+  if [[ -f "$cli_mgr" ]]; then
+    ok "resources/runtime/cli/command-manager.js 存在"
+    if [[ -x "$PRIMARY_NODE" ]]; then
+      mgr_out="$("$PRIMARY_NODE" "$cli_mgr" inspect 2>/dev/null || true)"
+      if [[ -n "$NODE" ]] && "$NODE" -e '
+        const data = JSON.parse(process.argv[1])
+        process.exit(data.ok === true && data.state?.destination === "/usr/local/bin/dsh" ? 0 : 1)
+      ' "$mgr_out" 2>/dev/null; then
+        ok "command-manager.js inspect 返回合法 JSON 且目标为 /usr/local/bin/dsh"
+      else
+        bad "command-manager.js inspect 输出异常：${mgr_out:-空}"
+      fi
+    else
+      skip "没有 $PRIMARY_NODE，跳过 command-manager.js inspect 断言"
+    fi
+  else
+    bad "resources/runtime/cli/command-manager.js 缺失（0020）"
+  fi
+  if [[ ! -e "$UNPACKED/resources/runtime/cli/command-path.ps1" ]]; then
+    ok "Linux 产物不包含 Windows 的 command-path.ps1"
+  else
+    bad "Linux 产物意外带入了 command-path.ps1"
+  fi
 else
   skip "$UNPACKED_NAME 不存在（还没跑 build.sh --dir）"
 fi
@@ -377,7 +399,7 @@ if (( RUNTIME )); then
     if [[ -n "$app_port" ]]; then
       ok "应用起来了，Web Host 在 127.0.0.1:$app_port 监听（--port 0，端口由系统分配）"
 
-      verify_ui
+      verify_ui "$CDP_PORT"
 
       # Host 必须跑在 primary-runtime 自带的真 Node 上（Electron 的 node 模式下 sharp 会段错误）。
       # 同样只认本次实例的后代：并发跑同构建的另一个实例时，它的 Host 也是这份 PRIMARY_NODE。
@@ -447,7 +469,7 @@ if (( RUNTIME )); then
         skip "没有 StatusNotifierWatcher（非 KDE，或没有会话总线），跳过托盘检查"
       fi
 
-      verify_workspace
+      verify_workspace "$LIVE" "$sentinel_before"
 
       # 交叉验证：CLI 在同一个根上跑，profiles/desktop 必须逐字节不变。
       if [[ -x "$PRIMARY_NODE" && -f "$CLI" ]]; then

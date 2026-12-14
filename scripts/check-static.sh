@@ -101,6 +101,7 @@ read_pkgbuild_stream() {
     source "$1" >/dev/null 2>&1
     printf "pkgname\t%s\0pkgver\t%s\0pkgrel\t%s\0_tag\t%s\0_commit\t%s\0_srcdirname\t%s\0install\t%s\0" \
       "${pkgname:-}" "${pkgver:-}" "${pkgrel:-}" "${_tag:-}" "${_commit:-}" "${_srcdirname:-}" "${install:-}"
+    printf "_pnpm_version\t%s\0" "${_pnpm_version:-}"
     for x in "${depends[@]-}"; do printf "depends\t%s\0" "$x"; done
     for x in "${source[@]-}"; do printf "source\t%s\0" "$x"; done
     for x in "${sha256sums[@]-}"; do printf "sha256sums\t%s\0" "$x"; done
@@ -133,18 +134,26 @@ check_shell_and_shellcheck() {
   local first_line=""
   for f in "${scripts[@]}"; do
     rel="${f#"$ROOT"/}"
+    IFS= read -r first_line < "$f" || first_line=""
+    # 被 source 的库也要跑 bash -n 和 ShellCheck，但不提供命令行入口。
+    if [[ "$first_line" == '# shellcheck shell=bash' ]]; then
+      if [[ -x "$f" ]]; then
+        bad "$rel 是函数库，应移除可执行权限"
+        perm_bad=1
+      fi
+      continue
+    fi
     if [[ ! -x "$f" ]]; then
       bad "$rel 缺少可执行权限（+x）"
       perm_bad=1
     fi
-    IFS= read -r first_line < "$f" || first_line=""
     if [[ "$first_line" != '#!/usr/bin/env bash' ]]; then
       bad "$rel 首行 shebang 应为 #!/usr/bin/env bash（实际：${first_line:-空}）"
       shebang_bad=1
     fi
   done
   if (( ! perm_bad && ! shebang_bad )); then
-    ok "scripts/*.sh 均具备 +x 权限与统一 shebang（${#scripts[@]} 个文件）"
+    ok "Shell 入口和函数库的首行及执行权限正确（${#scripts[@]} 个文件）"
   fi
 
   if command -v shellcheck >/dev/null 2>&1; then
@@ -325,6 +334,13 @@ check_upstream_dual_route_and_tarball() {
       || ! git -C "$upstream_src" archive HEAD | tar -xf - -C "$w/tree-patch"; then
       bad "从 $upstream_src 解出干净上游树失败"
     else
+      # 在试打前读取锁定提交的原始声明，本地 upstream 的未提交改动不参与检查。
+      local pnpm_result
+      if pnpm_result="$(python3 -B "$ROOT/scripts/check_static.py" pnpm "$pkg_stream" "$w/tree-git/package.json" 2>&1)"; then
+        ok "$pnpm_result"
+      else
+        bad "$pnpm_result"
+      fi
       local git_apply_ok=1 gnu_patch_ok=1
       git -C "$w/tree-git" init -q
 

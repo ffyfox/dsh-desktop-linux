@@ -1,20 +1,22 @@
-"""构建 job 的上游选择与冒烟前校验。在仓库根执行，Arch 路径由 builder 用户运行。"""
+"""构建 job 的上游选择与冒烟前校验。在仓库根执行，Arch 校验只在读取 PKGBUILD 时切换用户。"""
 import argparse
-import json
 import os
 import platform
 import re
 import subprocess
+import sys
 from pathlib import Path
 
+from pnpm import checked_version, upstream_pnpm
 from release import (ARCH_PACKAGE, ARCH_SUFFIXES, FORMATS, PKGREL, arch_name,
                      check_tag, checksums, linux_names, pkgver_from_tag, upstream_version)
 
 
-def package_metadata():
+def package_metadata(*, as_builder=False):
     # 保留 PKGBUILD 的 Bash 展开语义。NUL 分隔避免空值错位。
+    reader = ["runuser", "-u", "builder", "--"] if as_builder else []
     raw = subprocess.check_output([
-        "bash", "-ec", r'''source ./PKGBUILD >/dev/null
+        *reader, "bash", "-ec", r'''source ./PKGBUILD >/dev/null
 printf '%s\0' "$pkgname" "$pkgver" "$pkgrel" "$_tag" "$_commit" "$_pnpm_version"''',
     ])
     name, version, release, tag, commit, pnpm = raw.decode().removesuffix("\0").split("\0")
@@ -34,6 +36,7 @@ def resolve_ref():
     expected = commit if ref == tag else ""
     if ref == tag and not re.fullmatch(r"[0-9a-f]{40}", expected):
         raise ValueError(f"缺少合法的上游 commit：{expected!r}")
+    print(f"==> 上游 ref：{ref}（{expected or '自定义版本'}）", file=sys.stderr)
     print(f"ref={ref}")
     print(f"expected_commit={expected}")
     print("is_default_ref=" + ("false" if custom else "true"))
@@ -43,15 +46,9 @@ def resolve_ref():
 
 def pnpm_version(for_arch_package):
     if for_arch_package:
-        version = package_metadata()[-1]
+        print(checked_version(package_metadata()[-1]))
     else:
-        declared = json.loads(Path("upstream/package.json").read_text(encoding="utf8")).get("packageManager")
-        if not isinstance(declared, str) or not declared.startswith("pnpm@"):
-            raise ValueError(f"packageManager 未指定 pnpm：{declared!r}")
-        version = declared[len("pnpm@"):]
-    if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?", version):
-        raise ValueError(f"pnpm 版本格式非法：{version!r}")
-    print(version)
+        print(upstream_pnpm(Path("upstream/package.json")))
 
 
 def check_linux():
@@ -75,7 +72,7 @@ def check_linux():
 
 
 def check_arch():
-    version, release, *_ = package_metadata()
+    version, release, *_ = package_metadata(as_builder=os.geteuid() == 0)
     directory = Path("pkgbuild")
     expected = directory / arch_name(version, release, platform.machine())
     packages = list(directory.glob(f"{ARCH_PACKAGE}-*.pkg.tar.zst"))
@@ -97,5 +94,7 @@ if __name__ == "__main__":
             check_linux()
         else:
             check_arch()
+    except KeyError as error:
+        raise SystemExit(f"缺少 CI 环境变量：{error.args[0]}") from error
     except (ValueError, OSError, subprocess.CalledProcessError) as error:
         raise SystemExit(str(error)) from error

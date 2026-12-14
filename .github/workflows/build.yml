@@ -271,7 +271,9 @@ jobs:
       - name: 建构建用户
         run: |
           useradd -m builder
-          chown -R builder:builder "$GITHUB_WORKSPACE"
+          # 构建用户只能写摊平目录。构建后的校验程序和根 PKGBUILD 由 root 持有。
+          chown -R root:root "$GITHUB_WORKSPACE"
+          chmod -R go-w "$GITHUB_WORKSPACE"
 
       # PKGBUILD 的 pnpm 门会探「入口能不能被 node 执行」：容器里 pacman 装到的 pnpm 是 12.x，
       # 版本自管理会把入口换成 @pnpm/exe（ELF），必然触发回退。所以先把回退位备好 ——
@@ -310,7 +312,9 @@ jobs:
           fi
 
       - name: 摊平成 PKGBUILD 目录
-        run: runuser -u builder -- ./scripts/pkgbuild-dir.sh
+        run: |
+          ./scripts/pkgbuild-dir.sh
+          chown -R builder:builder pkgbuild
 
       - name: makepkg
         working-directory: pkgbuild
@@ -328,10 +332,11 @@ jobs:
           OUT_FILE: ${{ runner.temp }}/smoke-checksums-arch-${{ matrix.arch }}.txt
         run: |
           set -euo pipefail
-          pkg="$(runuser -u builder -- python3 -B scripts/ci/build.py arch)"
+          # 只降权解析根 PKGBUILD，文件名、唯一性和发布 tag 由构建目录之外的程序校验。
+          pkg="$(python3 -B scripts/ci/build.py arch)"
           echo "path=$pkg" >> "$GITHUB_OUTPUT"
-          pacman -Qip "$pkg"
-          got="$(pacman -Qip "$pkg" | sed -n 's/^Packager *: //p')"
+          pacman -Qip -- "$pkg"
+          got="$(pacman -Qip -- "$pkg" | sed -n 's/^Packager *: //p')"
           if [[ "$got" != "$PACKAGER" ]]; then
             echo "Packager 实际是 [$got]，期望 [$PACKAGER]" >&2
             exit 1
@@ -368,7 +373,7 @@ jobs:
         run: |
           set -euo pipefail
           pkg="$ARCH_PACKAGE"
-          pacman -U --noconfirm "$pkg"
+          pacman -U --noconfirm -- "$pkg"
           pacman -Q dsh-desktop-linux
           # 符号链接要解得开：/usr/bin/deepseek-harness -> /opt/deepseek-harness-desktop/...
           test -x /usr/bin/deepseek-harness
@@ -468,7 +473,7 @@ jobs:
           else
             mode=(--dry-run)
           fi
-          python3 tooling/scripts/ci/release.py manifest "${mode[@]}" --attest-output "$OUT_FILE"
+          python3 -B tooling/scripts/ci/release.py manifest "${mode[@]}" --attest-output "$OUT_FILE"
 
       - name: 统一签发构建溯源证明（8 件正式产物 + SHA256SUMS）
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2

@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+# shellcheck shell=bash
 # 由 verify.sh source。复用入口解析的产物路径和 ok / bad / skip 计数器。
 
 # 从产物文件名里取版本：deepseek-harness-<版本>-linux-<arch>-unsigned.<格式>
@@ -41,33 +41,6 @@ verify_tray_icon() {
     fi
   else
     bad "resources/tray-linux.png 缺失（Linux 托盘会拿到空图标）"
-  fi
-}
-
-verify_command_manager() {
-  local mgr_out
-  if [[ -f "$cli_mgr" ]]; then
-    ok "resources/runtime/cli/command-manager.js 存在"
-    if [[ -x "$PRIMARY_NODE" ]]; then
-      mgr_out="$("$PRIMARY_NODE" "$cli_mgr" inspect 2>/dev/null || true)"
-      if [[ -n "$NODE" ]] && "$NODE" -e '
-        const data = JSON.parse(process.argv[1])
-        process.exit(data.ok === true && data.state?.destination === "/usr/local/bin/dsh" ? 0 : 1)
-      ' "$mgr_out" 2>/dev/null; then
-        ok "command-manager.js inspect 返回合法 JSON 且目标为 /usr/local/bin/dsh"
-      else
-        bad "command-manager.js inspect 输出异常：${mgr_out:-空}"
-      fi
-    else
-      skip "没有 $PRIMARY_NODE，跳过 command-manager.js inspect 断言"
-    fi
-  else
-    bad "resources/runtime/cli/command-manager.js 缺失（0020）"
-  fi
-  if [[ ! -e "$UNPACKED/resources/runtime/cli/command-path.ps1" ]]; then
-    ok "Linux 产物不包含 Windows 的 command-path.ps1"
-  else
-    bad "Linux 产物意外带入了 command-path.ps1"
   fi
 }
 

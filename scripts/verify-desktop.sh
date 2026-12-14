@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+# shellcheck shell=bash
 # 由 verify.sh source。本次实例的路径、PID 和运行前快照由入口设置。
 
 # $1 是不是本次启动的 Electron（$APP_PID）的后代：沿 ppid 链上溯。
@@ -31,14 +31,14 @@ real_desktop_fingerprint() {
 
 ui_metric() {
   env -u NODE_OPTIONS -u NODE_USE_ENV_PROXY -u http_proxy -u https_proxy \
-    -u HTTP_PROXY -u HTTPS_PROXY "$NODE" "$ROOT/scripts/verify-ui.mjs" "$CDP_PORT" "$1" 2>/dev/null
+    -u HTTP_PROXY -u HTTPS_PROXY "$NODE" "$ROOT/scripts/verify-ui.mjs" "$1" "$2"
 }
 
 verify_ui() {
-  local cur_nodes="" prev_nodes="" app_nodes="" has_titlebar has_menu
+  local port="$1" cur_nodes="" prev_nodes="" app_nodes="" has_titlebar has_menu
   # 主窗口加载完成后，连续两次采样的节点数应当稳定。
   for _ in $(seq 1 60); do
-    cur_nodes="$(ui_metric nodes)"
+    cur_nodes="$(ui_metric "$port" nodes 2>&1)"
     if [[ "$cur_nodes" =~ ^[0-9]+$ ]] && (( cur_nodes > 100 )) && [[ "$cur_nodes" == "$prev_nodes" ]]; then
       app_nodes="$cur_nodes"
       break
@@ -51,17 +51,17 @@ verify_ui() {
   else
     bad "dsh-app:// 没有渲染出 UI（最后一次探测：${cur_nodes:-无输出}）"
   fi
-  has_titlebar="$(ui_metric titlebar)"
+  has_titlebar="$(ui_metric "$port" titlebar 2>&1)"
   if [[ "$has_titlebar" == true ]]; then
     ok "0016：Linux 自绘标题栏标记在场（data-windows-titlebar）"
   else
     bad "0016：主窗口没有 data-windows-titlebar（拿到 ${has_titlebar:-空}）"
   fi
-  has_menu="$(ui_metric menu)"
+  has_menu="$(ui_metric "$port" menu 2>&1)"
   if [[ "$has_menu" == true ]]; then
     ok "0016：页内 caption 菜单宿主已挂载（[data-windows-menu]）"
   else
-    bad "0016：页内 caption 菜单宿主缺失（原生菜单栏可能没被隐藏）"
+    bad "0016：页内 caption 菜单宿主缺失（拿到 ${has_menu:-空}）"
   fi
 }
 
@@ -87,7 +87,7 @@ verify_renderers() {
 }
 
 verify_workspace() {
-  local workspace_store
+  local live="$1" sentinel_before="$2" workspace_store
   # 共享根：工作区存储与凭据落在根上，而不是某个 profile 里。
   #
   # 这里原本断言 sessions/ 里出现 session.v*.jsonl（会话由 Host 在启动后异步建立）。那条的
@@ -96,20 +96,20 @@ verify_workspace() {
   # 0.2.0rc2-1 在同一个隔离根上都不建，把用户真实 userData 拷进去也一样。改成断言应用确实把
   # 工作区存储写进了共享根：这是首启状态下「共享根活得起来」能拿到的最直接证据。要验会话本身，
   # 得先在 UI 里选一个工作区。
-  [[ -d "$LIVE/profiles/desktop" ]] && ok 'profiles/desktop 已建立' || bad 'profiles/desktop 没有建立'
+  [[ -d "$live/profiles/desktop" ]] && ok 'profiles/desktop 已建立' || bad 'profiles/desktop 没有建立'
   workspace_store=0
   for _ in $(seq 1 30); do
-    if [[ -s "$LIVE/storages/workspace.json" && -n "$NODE" ]] \
+    if [[ -s "$live/storages/workspace.json" && -n "$NODE" ]] \
       && "$NODE" -e 'const j = require(process.argv[1]); process.exit(j?.unit?.name === "workspace" && j?.global?.initialized === true ? 0 : 1)' \
-           "$LIVE/storages/workspace.json" 2>/dev/null; then
+           "$live/storages/workspace.json" 2>/dev/null; then
       workspace_store=1; break
     fi
     sleep 1
   done
   (( workspace_store )) && ok '共享根里出现了已初始化的工作区存储（storages/workspace.json）' \
                         || bad '共享根里没有可用的工作区存储（storages/workspace.json）'
-  [[ -f "$LIVE/.credentials.yaml" ]] && ok '共享根里出现了凭据文件' || bad '共享根里没有凭据文件'
-  if [[ "$(sha256sum "$LIVE/profiles/web/SENTINEL" | cut -d' ' -f1)" == "$sentinel_before" ]]; then
+  [[ -f "$live/.credentials.yaml" ]] && ok '共享根里出现了凭据文件' || bad '共享根里没有凭据文件'
+  if [[ "$(sha256sum "$live/profiles/web/SENTINEL" | cut -d' ' -f1)" == "$sentinel_before" ]]; then
     ok 'profiles/web 的哨兵未被触碰'
   else
     bad 'profiles/web 被改动了'

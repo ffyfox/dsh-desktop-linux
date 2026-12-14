@@ -60,6 +60,14 @@ class PackagingTests(unittest.TestCase):
         arch_path = Path(f"pkgbuild/dsh-desktop-linux-1.2.3rc4-2-{platform.machine()}.pkg.tar.zst")
         (self.root / arch_path).touch()
         self.assertEqual(self.call(*BUILD, "arch").strip(), str(arch_path))
+        self.call(*BUILD, "arch", GITHUB_EVENT_NAME="push", GITHUB_REF_NAME="v1.2.3rc4-3", success=False)
+        duplicate = self.root / "pkgbuild/dsh-desktop-linux-older.pkg.tar.zst"
+        duplicate.touch()
+        self.call(*BUILD, "arch", success=False)
+        duplicate.unlink()
+        (self.root / arch_path).unlink()
+        (self.root / arch_path).symlink_to(self.root / "PKGBUILD")
+        self.call(*BUILD, "arch", success=False)
 
     def test_release(self):
         assets = self.root / "assets"
@@ -86,6 +94,44 @@ class PackagingTests(unittest.TestCase):
                 self.call(*RELEASE, "manifest", "--dry-run", success=False)
                 for file in assets.iterdir():
                     file.unlink()
+
+    def test_pnpm_pin(self):
+        metadata = self.root / "pkg.nul"
+        manifest = self.root / "package.json"
+        manifest.write_text('{"packageManager":"pnpm@11.2.3"}')
+        command = ["python3", "-B", ROOT / "scripts/check_static.py", "pnpm", metadata, manifest]
+        for version in ("", "latest", "11.2", "11.2.3.", "11.2.4"):
+            with self.subTest(version=version):
+                metadata.write_bytes(f"_pnpm_version\t{version}\0".encode())
+                self.call(*command, success=False)
+        metadata.write_bytes(b"_pnpm_version\t11.2.3\0")
+        self.assertIn("pnpm@11.2.3", self.call(*command))
+        manifest.write_text('{"packageManager":"npm@11.2.3"}')
+        self.call(*command, success=False)
+
+    def test_missing_environment(self):
+        self.env.pop("TARGET_ARCH", None)
+        result = subprocess.run([*BUILD, "linux"], cwd=self.root, env=self.env,
+                                text=True, capture_output=True, timeout=10)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("TARGET_ARCH", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+
+    def test_ui_diagnostic(self):
+        # 拦截本进程内的 fetch，不需要浏览器或监听端口。
+        fixture = self.root / "probe.mjs"
+        fixture.write_text("""
+globalThis.fetch = async () => ({
+  json: async () => [{ type: 'page', url: 'dsh-app://app-other/failed?token=private#fragment' }],
+})
+await import(process.argv[4])
+""")
+        result = subprocess.run(["node", fixture, "0", "nodes", ROOT / "scripts/verify-ui.mjs"],
+                                cwd=self.root, text=True, capture_output=True, timeout=10)
+        self.assertEqual(result.returncode, 3, result.stderr)
+        self.assertIn("dsh-app://app-other/failed", result.stderr)
+        self.assertNotIn("private", result.stderr)
+        self.assertNotIn("fragment", result.stderr)
 
     def test_pnpm(self):
         self.assertEqual(self.call(*BUILD, "arch-pnpm").strip(), "11.2.3")
