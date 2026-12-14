@@ -173,7 +173,6 @@ problem, please open an [issue](https://github.com/ffyfox/dsh-desktop-linux/issu
 - **No auto-update.** Upstream's update channels only target Windows and macOS; the Linux build embeds no update policy and does not auto-update.
 - **AppImage does not offer "Manage dsh Command…".** AppImage mounts at a temporary directory on each launch, so a persistent symlink cannot point into it; for the terminal command, use the deb / rpm / Arch package or install the official CLI separately.
 - **Unsigned.** Artifacts are unsigned builds; releases include `SHA256SUMS` and GitHub build provenance.
-- **Platform sees a Linux client as macOS.** Upstream maps client identity with `platform === 'win32' ? 'desktop-win' : 'desktop-mac'`, so Linux lands on `desktop-mac` (`device_model` in the same request is still `linux-x64` or `linux-arm64`).
 
 ## License
 
