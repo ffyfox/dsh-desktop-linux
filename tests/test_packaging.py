@@ -129,6 +129,23 @@ class PackagingTests(unittest.TestCase):
         self.assertEqual(report["env"]["ARCH_PACKAGE"], checked)
         self.assertIn('namcap "$ARCH_PACKAGE"', report["run"])
 
+    def test_arm64_deb_smoke_in_workflow(self):
+        import yaml
+
+        workflow = yaml.safe_load((ROOT / ".github/workflows/build.yml").read_text())
+        steps = workflow["jobs"]["package"]["steps"]
+        smoke, = [i for i, s in enumerate(steps)
+                  if s.get("if") == "matrix.arch == 'arm64'"
+                  and "/usr/bin/deepseek-harness" in s.get("run", "")]
+        step = steps[smoke]
+        self.assertIn("apt-get install", step["run"])
+        self.assertIn("*.deb", step["run"])
+        self.assertEqual(step["env"]["SMOKE_OUT"], "${{ runner.temp }}/dsh-smoke-deb")
+        recheck = next(i for i, s in enumerate(steps) if s.get("name") == "复核产物未被冒烟改写")
+        self.assertLess(smoke, recheck)
+        upload, = [s for s in steps if s.get("with", {}).get("name") == "linux-deb-smoke-arm64"]
+        self.assertEqual(upload["with"]["path"], "${{ runner.temp }}/dsh-smoke-deb/*.png")
+
     def test_ui_metric_streams(self):
         # 用两次采样代替真实轮询。失败时即使 stdout 仍有合法值，也不能判通过。
         probe = r"""

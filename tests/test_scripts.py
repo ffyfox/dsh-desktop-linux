@@ -239,6 +239,32 @@ touch "$SMOKE_OUT/seen" """)
         self.assertNotIn("unsigned.deb", result)
         self.call("scripts/verify.sh", "--dir", "--all", success=False)
 
+    def test_verify_package_arches(self):
+        if platform.machine() == "x86_64":
+            arch, deb_arch, rpm_arch = "x64", "amd64", "x86_64"
+        else:
+            arch, deb_arch, rpm_arch = "arm64", "arm64", "aarch64"
+        out = self.upstream / "apps/desktop/.desktop-build/targets" / f"linux-{arch}" / "unsigned-artifacts"
+        out.mkdir(parents=True)
+        version = self.call("bash", "-c", 'source PKGBUILD && echo "${_tag#dsh-v}"').strip()
+        deb = f"deepseek-harness-{version}-linux-{deb_arch}-unsigned.deb"
+        rpm = f"deepseek-harness-{version}-linux-{rpm_arch}-unsigned.rpm"
+        (out / deb).write_text("deb")
+        (out / rpm).write_text("rpm")
+        self.stub("dpkg-deb", '''[[ "$1" == "-f" && "$3" == "Architecture" ]] || exit 1
+printf '%s' "${FAKE_DEB_ARCH:-amd64}"''')
+        self.stub("rpm", '''[[ "$1" == "-qp" && "$2" == "--qf" && "$3" == "%{ARCH}" ]] || exit 1
+printf '%s' "${FAKE_RPM_ARCH:-x86_64}"''')
+        path = f"{self.root}:{os.environ['PATH']}"
+        result = self.call("scripts/verify.sh", success=False, PATH=path,
+                           FAKE_DEB_ARCH=deb_arch, FAKE_RPM_ARCH=rpm_arch)
+        self.assertIn(f"[PASS] {deb} 的 Architecture 是 {deb_arch}", result)
+        self.assertIn(f"[PASS] {rpm} 的 ARCH 是 {rpm_arch}", result)
+        result = self.call("scripts/verify.sh", success=False, PATH=path,
+                           FAKE_DEB_ARCH="x64-wrong", FAKE_RPM_ARCH="wrong")
+        self.assertIn(f"[FAIL] {deb} 的 Architecture 是 x64-wrong（期望 {deb_arch}）", result)
+        self.assertIn(f"[FAIL] {rpm} 的 ARCH 是 wrong（期望 {rpm_arch}）", result)
+
 
 if __name__ == "__main__":
     unittest.main()

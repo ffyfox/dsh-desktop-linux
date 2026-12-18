@@ -153,12 +153,43 @@ jobs:
             "upstream/apps/desktop/.desktop-build/targets/linux-${TARGET_ARCH}/unsigned-artifacts" \
             "linux-${TARGET_ARCH}"
 
+      # arm64 不在 12 站的 x86_64 VM 矩阵里，deb 的安装路径（postinst 建 /usr/bin 链接、
+      # 注册桌面项）此前也没在 CI 跑过。这里按用户的装法真的 apt 装一遍，再从安装出来的
+      # /usr/bin/deepseek-harness 起一次窗口。apt 会顺带解决依赖，所以这条只证明「装得上、
+      # 起得来」，不证明 depends 写对了；启动参数带 --no-sandbox，也不覆盖 chrome-sandbox 分支。
+      - name: 安装并启动冒烟（arm64 deb）
+        if: matrix.arch == 'arm64'
+        env:
+          TARGET_ARCH: ${{ matrix.arch }}
+          SMOKE_OUT: ${{ runner.temp }}/dsh-smoke-deb
+        run: |
+          set -euo pipefail
+          deb_dir="upstream/apps/desktop/.desktop-build/targets/linux-${TARGET_ARCH}/unsigned-artifacts"
+          shopt -s nullglob
+          debs=("$deb_dir"/*.deb)
+          if (( ${#debs[@]} != 1 )); then
+            echo "失败：$deb_dir 里应当正好有一个 .deb，实际 ${#debs[@]} 个" >&2
+            exit 1
+          fi
+          deb="$(realpath "${debs[0]}")"
+          sudo apt-get install -y --no-install-recommends "$deb"
+          ./scripts/smoke-display.sh /usr/bin/deepseek-harness "deb-${TARGET_ARCH}"
+
       - name: 保留冒烟截图
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: linux-appimage-smoke-${{ matrix.arch }}
           path: ${{ runner.temp }}/dsh-smoke/*.png
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: 保留 deb 冒烟截图（arm64）
+        if: always() && matrix.arch == 'arm64'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-deb-smoke-arm64
+          path: ${{ runner.temp }}/dsh-smoke-deb/*.png
           if-no-files-found: ignore
           retention-days: 14
 

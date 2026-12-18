@@ -86,6 +86,47 @@ verify_dependencies() {
   fi
 }
 
+# 安装包里声明的架构，不能只看文件名：文件名是我们自己的 build.sh 起的，写错了它不会发现
+# 「箱子里装的是另一种架构的零件」。deb 读 control 的 Architecture，rpm 读 RPM 头里的 ARCH。
+# 目标架构跟本机走，与 verify.sh 入口对 ARCH 的判定保持一致。
+verify_package_arches() {
+  local a got expected_deb expected_rpm
+  case "$ARCH" in
+    x64)   expected_deb=amd64; expected_rpm=x86_64 ;;
+    arm64) expected_deb=arm64; expected_rpm=aarch64 ;;
+  esac
+  for a in "$@"; do
+    case "$a" in
+      *.deb)
+        if command -v dpkg-deb >/dev/null 2>&1; then
+          if ! got="$(dpkg-deb -f "$a" Architecture 2>/dev/null)"; then
+            bad "无法读取 $(basename "$a") 的 Architecture"
+          elif [[ "$got" == "$expected_deb" ]]; then
+            ok "$(basename "$a") 的 Architecture 是 $got"
+          else
+            bad "$(basename "$a") 的 Architecture 是 ${got:-空}（期望 $expected_deb）"
+          fi
+        else
+          skip "缺少 dpkg-deb，跳过 $(basename "$a") 的 Architecture 检查"
+        fi
+        ;;
+      *.rpm)
+        if command -v rpm >/dev/null 2>&1; then
+          if ! got="$(rpm -qp --qf '%{ARCH}' "$a" 2>/dev/null)"; then
+            bad "无法读取 $(basename "$a") 的 ARCH"
+          elif [[ "$got" == "$expected_rpm" ]]; then
+            ok "$(basename "$a") 的 ARCH 是 $got"
+          else
+            bad "$(basename "$a") 的 ARCH 是 ${got:-空}（期望 $expected_rpm）"
+          fi
+        else
+          skip "缺少 rpm，跳过 $(basename "$a") 的 ARCH 检查"
+        fi
+        ;;
+    esac
+  done
+}
+
 verify_manifests() {
   local pkg_desktop
   # PKGBUILD 手写一份 .desktop（Arch 包不走 fpm），内容取自上游 deb 里 electron-builder 生成的那份。
