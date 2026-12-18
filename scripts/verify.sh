@@ -334,6 +334,7 @@ elif [[ "$MODE" != dir ]]; then
 fi
 
 verify_dependencies "${fresh_artifacts[@]}"
+verify_package_arches "${fresh_artifacts[@]}"
 verify_manifests
 
 echo "== 5. 共享根与 profile 独占（不需要 GUI）=="
