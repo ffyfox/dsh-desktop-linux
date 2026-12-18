@@ -230,6 +230,85 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      # 同理给 rpm-smoke job 一份单独的 arm64 rpm，避免它为了一个包下载整包产物；
+      # 名字同样不能带 deepseek-harness-desktop-linux- 前缀，否则 13 站会重复上传。
+      - name: 只上传 arm64 rpm（给 Fedora 冒烟）
+        if: matrix.arch == 'arm64'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.upstream.outputs.artifact_prefix }}arm64-rpm-only
+          path: upstream/apps/desktop/.desktop-build/targets/linux-${{ matrix.arch }}/unsigned-artifacts/*.rpm
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 14
+
+  # rpm 的 postinstall 是 Bash 脚本（含 [[ ... ]]），Fedora 的 /bin/sh 才是 bash；Ubuntu runner
+  # 的 /bin/sh（dash）跑不过这段脚本，而且 Ubuntu 的 rpm 数据库也不知道 Fedora 的包名。
+  # 所以单独在 Fedora 44 容器里用 dnf 装真实 rpm：既验证 Requires 能在 Fedora 仓库解析，
+  # 也真的从 /usr/bin/deepseek-harness 起一次窗口。启动参数带 --no-sandbox，不覆盖 chrome-sandbox 分支。
+  rpm-smoke:
+    name: rpm-arm64
+    needs: package
+    runs-on: ubuntu-26.04-arm
+    container:
+      image: fedora:44
+      options: --user root
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # 必须在 checkout 之前：基础镜像里没有 git，也没有容器内执行 JS action
+      #（checkout / download-artifact / upload-artifact）所需的 node。
+      - name: 装 git 和 node
+        run: dnf install -y --setopt=install_weak_deps=False git nodejs
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: '*arm64-rpm-only'
+          merge-multiple: true
+          path: rpm-pkg
+
+      - name: 安装 arm64 rpm
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          rpms=(rpm-pkg/*.rpm)
+          if (( ${#rpms[@]} != 1 )); then
+            echo "失败：rpm-pkg 里应当正好有一个 .rpm，实际 ${#rpms[@]} 个" >&2
+            exit 1
+          fi
+          dnf install -y --setopt=install_weak_deps=False "${rpms[0]}"
+          rpm -q deepseek-harness
+          test -x /usr/bin/deepseek-harness
+
+      # rpm 自身只声明核心依赖；Electron 还会加载若干未声明的桌面库（libgbm、libasound、
+      # libsecret 等）。这里把这些库和 Xvfb 一起装齐，只证明包能装、能起窗口，
+      # 不等于核对 rpm 的依赖清单完整。
+      - name: 装启动冒烟依赖
+        run: |
+          dnf install -y --setopt=install_weak_deps=False \
+            xorg-x11-server-Xvfb xdotool ImageMagick xorg-x11-xauth \
+            alsa-lib libsecret mesa-libgbm libdrm systemd-libs libxcrypt-compat cups-libs
+
+      - name: 启动冒烟（arm64 rpm）
+        env:
+          SMOKE_OUT: ${{ runner.temp }}/dsh-smoke-rpm
+        run: ./scripts/smoke-display.sh /usr/bin/deepseek-harness rpm-arm64
+
+      - name: 保留 rpm 冒烟截图（arm64）
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-rpm-smoke-arm64
+          path: ${{ runner.temp }}/dsh-smoke-rpm/*.png
+          if-no-files-found: ignore
+          retention-days: 14
+
   # Arch 包（PKGBUILD）单独一个 job：跑在 Arch 容器里，与上面的 electron-builder 流水线无关。
   # PKGBUILD 直接吃上游 release 源码包，不依赖 ./upstream 检出。
   #
@@ -461,7 +540,7 @@ jobs:
   # （构建与冒烟 job 全程不持有 id-token / attestations 写权限）。
   attest:
     name: attest-provenance
-    needs: [package, arch]
+    needs: [package, arch, rpm-smoke]
     if: success() && (github.event_name != 'workflow_dispatch' || inputs.ref == '')
     runs-on: ubuntu-26.04
     timeout-minutes: 15

@@ -146,6 +146,36 @@ class PackagingTests(unittest.TestCase):
         upload, = [s for s in steps if s.get("with", {}).get("name") == "linux-deb-smoke-arm64"]
         self.assertEqual(upload["with"]["path"], "${{ runner.temp }}/dsh-smoke-deb/*.png")
 
+    def test_arm64_rpm_smoke_in_workflow(self):
+        import yaml
+
+        workflow = yaml.safe_load((ROOT / ".github/workflows/build.yml").read_text())
+        package_steps = workflow["jobs"]["package"]["steps"]
+        only_rpm, = [s for s in package_steps
+                     if s.get("with", {}).get("name")
+                     == "${{ steps.upstream.outputs.artifact_prefix }}arm64-rpm-only"]
+        self.assertEqual(only_rpm["if"], "matrix.arch == 'arm64'")
+        self.assertIn("*.rpm", only_rpm["with"]["path"])
+
+        job = workflow["jobs"]["rpm-smoke"]
+        self.assertIn("package", job["needs"])
+        self.assertEqual(job["runs-on"], "ubuntu-26.04-arm")
+        self.assertEqual(job["container"]["image"], "fedora:44")
+        steps = job["steps"]
+        download, = [s for s in steps
+                     if s.get("uses", "").startswith("actions/download-artifact")]
+        self.assertEqual(download["with"]["pattern"], "*arm64-rpm-only")
+        install, = [s for s in steps if s.get("name") == "安装 arm64 rpm"]
+        self.assertIn("dnf install", install["run"])
+        self.assertIn("rpm-pkg/*.rpm", install["run"])
+        smoke, = [s for s in steps if s.get("name") == "启动冒烟（arm64 rpm）"]
+        self.assertEqual(smoke["env"]["SMOKE_OUT"], "${{ runner.temp }}/dsh-smoke-rpm")
+        self.assertIn("/usr/bin/deepseek-harness", smoke["run"])
+        self.assertIn("smoke-display.sh", smoke["run"])
+        upload, = [s for s in steps if s.get("with", {}).get("name") == "linux-rpm-smoke-arm64"]
+        self.assertEqual(upload["with"]["path"], "${{ runner.temp }}/dsh-smoke-rpm/*.png")
+        self.assertIn("rpm-smoke", workflow["jobs"]["attest"]["needs"])
+
     def test_ui_metric_streams(self):
         # 用两次采样代替真实轮询。失败时即使 stdout 仍有合法值，也不能判通过。
         probe = r"""
