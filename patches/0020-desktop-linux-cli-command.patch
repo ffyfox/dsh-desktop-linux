@@ -38,10 +38,10 @@ index ad60996..607e31f 100644
    if (platform !== 'win32') chmodSync(command, 0o755)
  }
 diff --git a/apps/desktop/scripts/prepare-runtime.ts b/apps/desktop/scripts/prepare-runtime.ts
-index 9c0f098..451811a 100644
+index e3a486c..c32f741 100644
 --- a/apps/desktop/scripts/prepare-runtime.ts
 +++ b/apps/desktop/scripts/prepare-runtime.ts
-@@ -46,7 +46,7 @@ function prepareCli({ platform, arch }: DesktopTarget): void {
+@@ -48,7 +48,7 @@ function prepareCli({ platform, arch }: DesktopTarget): void {
      prepareCommandLink(cli, arch, minimumVersion)
    }
    cpSync(join(import.meta.dirname, '..', 'lib', 'command-manager-entry.js'), join(cli, 'command-manager.js'))
@@ -51,10 +51,10 @@ index 9c0f098..451811a 100644
  
  async function main(): Promise<void> {
 diff --git a/apps/desktop/src/command-management.ts b/apps/desktop/src/command-management.ts
-index 34c7848..2bc9476 100644
+index dd3b6ec..a2a5dae 100644
 --- a/apps/desktop/src/command-management.ts
 +++ b/apps/desktop/src/command-management.ts
-@@ -138,22 +138,36 @@ export class DesktopCommandManager {
+@@ -146,22 +146,36 @@ export class DesktopCommandManager {
    private async worker(operation: string, expected?: string, elevated = false): Promise<CommandState> {
      const node = join(this.options.resources, 'runtime', 'primary-runtime', 'dependencies', 'node', 'bin', process.platform === 'win32' ? 'node.exe' : 'node')
      const entry = join(this.options.resources, 'runtime', 'cli', 'command-manager.js')
@@ -95,29 +95,21 @@ index 34c7848..2bc9476 100644
        if (object(error) && typeof error.stdout === 'string' && error.stdout.trim().startsWith('{')) stdout = error.stdout
        else throw new CommandWorkerError('EIO', 'Command-manager process failed.')
      }
-@@ -161,7 +175,7 @@ export class DesktopCommandManager {
+@@ -169,7 +183,8 @@ export class DesktopCommandManager {
      if (!object(response) || typeof response.ok !== 'boolean') throw new Error('Invalid command-manager response.')
      if (!response.ok) {
        const code = typeof response.code === 'string' ? response.code : 'EIO'
 -      if (!elevated && process.platform === 'darwin' && operation !== 'inspect' && ['EACCES', 'EPERM'].includes(code)) {
-+      if (!elevated && (process.platform === 'darwin' || process.platform === 'linux') && operation !== 'inspect' && ['EACCES', 'EPERM'].includes(code)) {
++      const systemCommand = process.platform === 'darwin' || (process.platform === 'linux' && !process.env.APPIMAGE)
++      if (!elevated && systemCommand && operation !== 'inspect' && ['EACCES', 'EPERM'].includes(code)) {
          return this.worker(operation, expected, true)
        }
        throw new CommandWorkerError(code, typeof response.message === 'string' ? response.message : 'Command management failed.')
-@@ -171,7 +185,7 @@ export class DesktopCommandManager {
- 
-   private async inspect(): Promise<CommandState> {
-     const state = await this.worker('inspect')
--    if (process.platform !== 'darwin') return state
-+    if (process.platform !== 'darwin' && process.platform !== 'linux') return state
-     try {
-       return { ...state, ...await shellCommand() }
-     } catch {
 diff --git a/apps/desktop/src/command-manager-entry.ts b/apps/desktop/src/command-manager-entry.ts
-index edfd61c..19ec58f 100644
+index 9204485..5f1d8f9 100644
 --- a/apps/desktop/src/command-manager-entry.ts
 +++ b/apps/desktop/src/command-manager-entry.ts
-@@ -9,12 +9,12 @@ const [operation, expected] = process.argv.slice(2)
+@@ -11,16 +11,17 @@ const [operation, expected] = process.argv.slice(2)
  const fingerprint = expected ?? ''
  const resources = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
  // This dedicated worker writes public command ownership metadata, not user secrets.
@@ -125,32 +117,29 @@ index edfd61c..19ec58f 100644
 +if (process.platform === 'darwin' || process.platform === 'linux') process.umask(0o022)
  
  try {
-   if (!['inspect', 'install', 'remove'].includes(operation ?? '')) throw new CommandInstallationError('EINVAL', 'Invalid command-management operation.')
+   if (operation !== 'inspect' && operation !== 'install' && operation !== 'remove') throw new CommandInstallationError('EINVAL', 'Invalid command-management operation.')
    if (operation !== 'inspect' && !/^[a-f0-9]{64}$/u.test(fingerprint)) throw new CommandInstallationError('EINVAL', 'Missing command confirmation.')
--  if (process.platform === 'darwin') {
-+  if (process.platform === 'darwin' || process.platform === 'linux') {
-     const options = { destination: '/usr/local/bin/dsh', launcher: join(resources, 'runtime', 'cli', 'bin', 'dsh'),
-       linkHelper: join(resources, 'runtime', 'cli', 'link-entry') }
-     const state = operation === 'inspect' ? await inspectFileCommand(options)
+-  if (process.platform === 'linux' && process.getuid?.() === 0) {
++  const appImage = process.platform === 'linux' && process.env.APPIMAGE
++  if (appImage && process.getuid?.() === 0) {
+     throw new CommandInstallationError('EPERM', 'Manage the command as a regular desktop user.')
+   }
+   if (process.platform === 'darwin' || process.platform === 'linux') {
+-    const options = process.platform === 'linux'
++    const options = appImage
+       ? await linuxCommandOptions(homedir(), process.env.APPIMAGE, process.env.XDG_DATA_HOME, operation)
+       : { destination: '/usr/local/bin/dsh', launcher: join(resources, 'runtime', 'cli', 'bin', 'dsh'),
+         linkHelper: join(resources, 'runtime', 'cli', 'link-entry') }
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index b3a4ed5..af0037e 100644
+index d9d962b..770623c 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
-@@ -539,7 +539,8 @@ async function main(): Promise<void> {
-   const commandManager = new DesktopCommandManager({
-     resources: process.resourcesPath,
-     isPackaged: app.isPackaged,
--    isInstalledLocation: () => process.platform !== 'darwin' || app.isInApplicationsFolder(),
-+    isInstalledLocation: () => (process.platform !== 'darwin' || app.isInApplicationsFolder())
-+      && !(process.platform === 'linux' && process.env.APPIMAGE !== undefined),
-     isInstalling: () => updateState.phase === 'installing',
-     isQuitting,
-     messages: () => currentDesktopLocale().messages,
-@@ -1386,6 +1387,7 @@ async function main(): Promise<void> {
+@@ -1433,7 +1433,7 @@ async function main(): Promise<void> {
      { type: 'separator' },
      { label: currentDesktopLocale().messages.checkUpdatesMenu, click: () => { void openUpdatePrompt(true) } },
      ...process.platform === 'darwin' || process.platform === 'win32'
-+      || (process.platform === 'linux' && process.env.APPIMAGE === undefined)
+-      || (process.platform === 'linux' && app.isPackaged && process.env.APPIMAGE && process.getuid?.() !== 0)
++      || (process.platform === 'linux' && (!process.env.APPIMAGE || (app.isPackaged && process.getuid?.() !== 0)))
        ? [{ label: currentDesktopLocale().messages.cliCommandMenu, click: () => { void commandManager.show() } }] : [],
      { type: 'separator' },
      ...development ? [
@@ -275,7 +264,7 @@ index 0099287..86d5329 100644
 +  expect(stderr).toBe('separate stderr\n')
  })
 diff --git a/apps/desktop/tests/command-manager-flow.spec.ts b/apps/desktop/tests/command-manager-flow.spec.ts
-index 0624ccf..9b8ddaf 100644
+index 5793367..afab239 100644
 --- a/apps/desktop/tests/command-manager-flow.spec.ts
 +++ b/apps/desktop/tests/command-manager-flow.spec.ts
 @@ -9,7 +9,12 @@ import type { MessageBoxOptions, MessageBoxReturnValue } from 'electron'
@@ -295,7 +284,7 @@ index 0624ccf..9b8ddaf 100644
 @@ -21,6 +26,13 @@ vi.mock('node:child_process', async (importOriginal) => {
    const { promisify } = await import('node:util')
    const execute = promisify(actual.execFile)
-   const invoke = async (file: string, args: string[], options: ExecFileOptions) => {
+   const invoke = (file: string, args: string[], options: ExecFileOptions) => {
 +    if (file === '/usr/bin/pkexec') {
 +      external.elevations++
 +      if (external.pkexecFailureCode !== undefined) {
@@ -320,19 +309,21 @@ index 0624ccf..9b8ddaf 100644
  
  async function fixture(options: {
    failure?: string
-@@ -56,7 +73,7 @@ async function fixture(options: {
-     directory: root, launcher: join(root, 'desktop-dsh'),
-     activeCommand: options.managed && !options.shadowed ? join(root, process.platform === 'win32' ? 'dsh.cmd' : 'dsh') : join(root, 'other-dsh'),
+@@ -223,3 +240,46 @@ it.skipIf(process.platform === 'win32').each([
+     vi.unstubAllGlobals()
    }
--  if (process.platform === 'darwin') {
-+  if (process.platform === 'darwin' || process.platform === 'linux') {
-     const shell = join(root, 'lookup-shell')
-     await writeFile(shell, '#!/bin/sh\nprintf "\\0DSH_COMMAND\\0"\ncat "$(dirname "$0")/selected-command"\nprintf "\\0"\n', { mode: 0o755 })
-     await writeFile(join(root, 'selected-command'), state.activeCommand + '\n')
-@@ -160,3 +177,35 @@ it('coalesces repeated menu clicks and keeps update preparation waiting for the
-   expect(idle).toBe(true)
-   expect(await f.calls()).toEqual([{ operation: 'inspect' }])
  })
++
++it.skipIf(process.platform !== 'linux')('never elevates a user-owned AppImage command', async () => {
++  const f = await fixture({ elevate: true })
++  f.show.mockResolvedValue({ response: 0, checkboxChecked: false })
++  vi.stubEnv('APPIMAGE', '/tmp/example.AppImage')
++  try {
++    await f.manager.show()
++    expect(external.elevations).toBe(0)
++    expect(f.show.mock.lastCall![0]).toMatchObject({ type: 'error' })
++  } finally { vi.unstubAllEnvs() }
++})
 +
 +it.skipIf(process.platform !== 'linux')('keeps a declined worker response through the pkexec transport on Linux', async () => {
 +  const f = await fixture({ failure: 'ESTALE', elevate: true })
@@ -366,18 +357,10 @@ index 0624ccf..9b8ddaf 100644
 +  })
 +})
 diff --git a/apps/desktop/tests/main-startup.spec.ts b/apps/desktop/tests/main-startup.spec.ts
-index fe84782..dd9d3d9 100644
+index a6cb590..e38c2ec 100644
 --- a/apps/desktop/tests/main-startup.spec.ts
 +++ b/apps/desktop/tests/main-startup.spec.ts
-@@ -914,6 +914,7 @@ describe('desktop main startup', () => {
-     [platform, locale, true] as const, [platform, locale, false] as const,
-   ]))('groups localized DevTools before quit on %s (%s, packaged=%s)', async (platform, locale, packaged) => {
-     vi.stubGlobal('process', { ...process, platform })
-+    vi.stubEnv('APPIMAGE', undefined)
-     harness.app.isPackaged = packaged
-     vi.spyOn(harness.app, 'getPreferredSystemLanguages').mockReturnValue([locale])
-     await readyForUpdate()
-@@ -922,7 +923,7 @@ describe('desktop main startup', () => {
+@@ -940,7 +940,7 @@ describe('desktop main startup', () => {
      const visible = menu.filter(item => item.visible !== false)
      expect(visible.map(item => item.role === 'quit' ? 'quit' : item.label ?? item.type)).toEqual([
        messages.aboutMenu, 'separator', messages.settingsMenu, 'separator', messages.checkUpdatesMenu,
@@ -386,40 +369,20 @@ index fe84782..dd9d3d9 100644
        'separator', ...packaged ? [] : [messages.reloadPageMenu, messages.restartAppHostMenu],
        messages.toggleDevToolsMenu, 'separator',
        ...platform === 'darwin' ? [messages.hideApplication, messages.hideOtherApplications, messages.showAllApplications, 'separator'] : [],
-@@ -1701,6 +1702,7 @@ describe('desktop main startup', () => {
- 
-   it.each(['darwin', 'linux'] as const)('declares the platform application menus, with the product File, Edit, and Window menus on macOS (%s)', async (platform) => {
-     vi.spyOn(process, 'platform', 'get').mockReturnValue(platform)
-+    vi.stubEnv('APPIMAGE', undefined)
-     await import('../src/main.ts')
-     await harness.preparing.promise
-     const describeItem = (item: MenuItemConstructorOptions): string | undefined =>
-@@ -1729,10 +1731,19 @@ describe('desktop main startup', () => {
-     const application = template[0]!.submenu as MenuItemConstructorOptions[]
-     expect(application.filter(item => item.visible !== false).map(describeItem)).toEqual(platform === 'darwin'
-       ? ['about', 'separator', en.settingsMenu, 'separator', en.checkUpdatesMenu, en.cliCommandMenu, 'separator', 'toggleDevTools', 'separator', 'hide', 'hideOthers', 'unhide', 'separator', 'quit']
--      : ['about', 'separator', en.settingsMenu, 'separator', en.checkUpdatesMenu, 'separator', 'toggleDevTools', 'separator', 'quit'])
-+      : ['about', 'separator', en.settingsMenu, 'separator', en.checkUpdatesMenu, en.cliCommandMenu, 'separator', 'toggleDevTools', 'separator', 'quit'])
-     expect(harness.menu.setApplicationMenu).toHaveBeenCalledOnce()
-   })
- 
-+  it('hides Manage dsh Command in the Linux application menu when launched from an AppImage', async () => {
-+    vi.stubGlobal('process', { ...process, platform: 'linux' })
-+    vi.stubEnv('APPIMAGE', '/tmp/DeepSeek-Harness.AppImage')
-+    await import('../src/main.ts')
-+    await harness.preparing.promise
-+    const labels = applicationMenuItems().filter(item => item.visible !== false).map(item => item.label)
-+    expect(labels).not.toContain(en.cliCommandMenu)
-+  })
-+
-   it.each(['en-US', 'zh-CN'])('localizes macOS application commands without changing the application name (%s)', async (locale) => {
-     vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin')
-     vi.spyOn(harness.app, 'getLocale').mockReturnValue(locale)
+@@ -1704,7 +1704,7 @@ describe('desktop main startup', () => {
+     expect(() => handler(event, 'application', NaN, 34)).toThrow('invalid popup request')
+     const application = handler(event, 'application', 48, 34)
+     expect(harness.menu.buildFromTemplate.mock.lastCall![0].map(item => item.label ?? item.type)).toEqual([
+-      '关于 DeepSeek Harness', 'separator', '设置…', 'separator', '检查更新…', ...platform === 'win32' ? ['管理 dsh 命令…'] : [],
++      '关于 DeepSeek Harness', 'separator', '设置…', 'separator', '检查更新…', '管理 dsh 命令…',
+       'separator', zh.toggleDevToolsMenu, 'separator', platform === 'win32' ? '退出' : '退出 DeepSeek Harness',
+     ])
+     expect(harness.popup.mock.lastCall![0]).toMatchObject({ window, x: 48, y: 34 })
 diff --git a/apps/desktop/tests/runtime-preparation.spec.ts b/apps/desktop/tests/runtime-preparation.spec.ts
-index ec17625..bd8e902 100644
+index f7332ec..f0dc24f 100644
 --- a/apps/desktop/tests/runtime-preparation.spec.ts
 +++ b/apps/desktop/tests/runtime-preparation.spec.ts
-@@ -88,7 +88,8 @@ it.each(['mac-arm64', 'mac-x64', 'win-x64', 'linux-x64'] as const)('prepares %s
+@@ -89,7 +89,8 @@ it.each(['mac-arm64', 'mac-x64', 'win-x64', 'win-arm64', 'linux-x64'] as const)(
    expect(existsSync(join(runtime, 'bin', 'node'))).toBe(true)
    expect(existsSync(join(runtime, 'cli', 'bin', windows ? 'dsh.cmd' : 'dsh'))).toBe(true)
    expect(readFileSync(join(runtime, 'cli', 'command-manager.js'), 'utf8')).toBe('command manager fixture')

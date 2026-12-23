@@ -1,8 +1,16 @@
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index fd883bb..895ea72 100644
+index 5d5d267..ee86ea3 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
-@@ -304,6 +304,9 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
+@@ -298,7 +298,6 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
+     minWidth: 520,
+     minHeight: 600,
+     show,
+-    ...(process.platform === 'linux' && primary ? { frame: false, autoHideMenuBar: true } : {}),
+     ...(process.platform === 'win32' && primary ? {
+       backgroundColor: chromeFallbackFill(),
+       titleBarStyle: 'hidden' as const,
+@@ -329,6 +328,9 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
        devTools: true,
      },
    })
@@ -12,7 +20,7 @@ index fd883bb..895ea72 100644
    window.webContents.setWindowOpenHandler(({ url }) => {
      if (['http:', 'https:'].includes(new URL(url).protocol)) void shell.openExternal(url)
      return { action: 'deny' }
-@@ -369,7 +372,8 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
+@@ -402,7 +404,8 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
        const messages = currentDesktopLocale().messages
        Menu.buildFromTemplate(items.map(item => ({
          ...item,
@@ -22,7 +30,7 @@ index fd883bb..895ea72 100644
            ? { label: messages[item.role as keyof typeof messages] } : {}),
          accelerator: '',
        }))).popup({ window })
-@@ -1281,9 +1285,32 @@ async function main(): Promise<void> {
+@@ -1319,9 +1322,32 @@ async function main(): Promise<void> {
      ] },
      { label: messages.speechMenu, submenu: [{ role: 'startSpeaking' }, { role: 'stopSpeaking' }] },
    ] })
@@ -40,7 +48,7 @@ index fd883bb..895ea72 100644
 +    editItem(messages.redo, 'Y', ['control'], 'Ctrl+Y'),
 +    { type: 'separator' },
 +    editItem(messages.cut, 'X', ['control'], 'Ctrl+X'),
-+    editItem(messages.copy, 'C', ['control'], 'Ctrl+C'),
++    process.platform === 'linux' ? { role: 'copy', label: messages.copy, accelerator: 'Ctrl+C' } : editItem(messages.copy, 'C', ['control'], 'Ctrl+C'),
 +    editItem(messages.paste, 'V', ['control'], 'Ctrl+V'),
 +    editItem(messages.delete, 'Delete', []),
 +    { type: 'separator' },
@@ -56,28 +64,15 @@ index fd883bb..895ea72 100644
    const hideCommands: MenuItemConstructorOptions[] = darwin
      ? [{ role: 'hide', label: currentDesktopLocale().messages.hideApplication },
        { role: 'hideOthers', label: currentDesktopLocale().messages.hideOtherApplications },
-@@ -1315,8 +1342,9 @@ async function main(): Promise<void> {
-     { role: 'toggleDevTools', label: currentDesktopLocale().messages.toggleDevToolsMenu },
-     { type: 'separator' },
-     ...hideCommands,
-+    // macOS names the item after the application; Windows and Linux use the plain action verb.
-     { role: 'quit', ...(darwin ? { label: currentDesktopLocale().messages.quitApplication }
--      : process.platform === 'win32' ? { label: currentDesktopLocale().messages.exitApplication } : {}) },
-+      : { label: currentDesktopLocale().messages.exitApplication }) },
-   ]
-   const devToolsF12Shortcut: MenuItemConstructorOptions = { role: 'toggleDevTools', visible: false, accelerator: 'F12' }
-   const windowsDevToolsShortcuts: MenuItemConstructorOptions[] = [
-@@ -1364,7 +1392,8 @@ async function main(): Promise<void> {
-     ...(process.platform === 'win32' ? { icon: nativeImage.createFromPath(trayIconPath) } : {}),
+@@ -1415,6 +1441,7 @@ async function main(): Promise<void> {
+     ...(process.platform === 'linux' ? { icon: nativeImage.createFromPath(applicationIconPath).resize({ width: 48, height: 48 }) } : {}),
    })
  
--  if (process.platform === 'win32') {
 +  // Linux's caption menubar opens the same native popups; Windows also reports its overlay colours here.
-+  if (process.platform === 'win32' || process.platform === 'linux') {
+   if (process.platform === 'win32' || process.platform === 'linux') {
      ipcMain.handle(DESKTOP_IPC.windowsMenu, (event, name: unknown, x: unknown, y: unknown) => {
        assertDesktopSender(event, ['app'])
-       if (mainWindow === undefined || event.sender !== mainWindow.webContents
-@@ -1373,25 +1402,9 @@ async function main(): Promise<void> {
+@@ -1424,14 +1451,6 @@ async function main(): Promise<void> {
          || typeof x !== 'number' || typeof y !== 'number' || !Number.isFinite(x) || !Number.isFinite(y)
          || x < 0 || y < 0 || x > 100_000 || y > 100_000) throw new Error('desktop menu: invalid popup request')
        const window = mainWindow
@@ -89,24 +84,31 @@ index fd883bb..895ea72 100644
 -          shortcuts.sendEditingKey(keyCode, modifiers)
 -        },
 -      })
--      const items: MenuItemConstructorOptions[] = name === 'application' ? applicationItems() : [
--        editItem(currentDesktopLocale().messages.undo, 'Z', ['control'], 'Ctrl+Z'),
--        editItem(currentDesktopLocale().messages.redo, 'Y', ['control'], 'Ctrl+Y'),
+       const { messages } = currentDesktopLocale()
+       let items: MenuItemConstructorOptions[]
+       if (name === 'application') items = applicationItems()
+@@ -1442,19 +1461,7 @@ async function main(): Promise<void> {
+           { role: 'paste', label: messages.paste },
+           { label: messages.selectAll, click: () => { window.webContents.send(DESKTOP_IPC.terminalSelectAll) } },
+         ]
+-      } else items = [
+-        editItem(messages.undo, 'Z', ['control'], 'Ctrl+Z'),
+-        editItem(messages.redo, 'Y', ['control'], 'Ctrl+Y'),
 -        { type: 'separator' },
--        editItem(currentDesktopLocale().messages.cut, 'X', ['control'], 'Ctrl+X'),
--        editItem(currentDesktopLocale().messages.copy, 'C', ['control'], 'Ctrl+C'),
--        editItem(currentDesktopLocale().messages.paste, 'V', ['control'], 'Ctrl+V'),
--        editItem(currentDesktopLocale().messages.delete, 'Delete', []),
+-        editItem(messages.cut, 'X', ['control'], 'Ctrl+X'),
+-        process.platform === 'linux'
+-          ? { role: 'copy', label: messages.copy, accelerator: 'Ctrl+C' }
+-          : editItem(messages.copy, 'C', ['control'], 'Ctrl+C'),
+-        editItem(messages.paste, 'V', ['control'], 'Ctrl+V'),
+-        editItem(messages.delete, 'Delete', []),
 -        { type: 'separator' },
--        editItem(currentDesktopLocale().messages.selectAll, 'A', ['control'], 'Ctrl+A'),
+-        editItem(messages.selectAll, 'A', ['control'], 'Ctrl+A'),
 -      ]
-+      const items: MenuItemConstructorOptions[] = name === 'application'
-+        ? applicationItems()
-+        : editMenuItems(currentDesktopLocale().messages)
++      } else items = editMenuItems(messages)
        const zoom = mainWindow.webContents.getZoomFactor()
        return new Promise<void>((resolve) => {
          Menu.buildFromTemplate(items).popup({ window, x: Math.round(x * zoom), y: Math.round(y * zoom), callback: resolve })
-@@ -1405,7 +1418,8 @@ async function main(): Promise<void> {
+@@ -1470,7 +1477,8 @@ async function main(): Promise<void> {
        // Empty colors precede client stylesheet installation; only CSS color values cross IPC.
        const validColor = (value: unknown): value is string => typeof value === 'string'
          && /^(?:#[\da-f]{3,8}|rgba?\([\d.,%\s]+\))$/iu.test(value)
@@ -116,29 +118,63 @@ index fd883bb..895ea72 100644
      })
    }
  
-diff --git a/apps/desktop/src/preload-windows.ts b/apps/desktop/src/preload-windows.ts
-index 5b9ed75..f17cbdb 100644
---- a/apps/desktop/src/preload-windows.ts
-+++ b/apps/desktop/src/preload-windows.ts
-@@ -4,9 +4,11 @@ import { ipcRenderer } from 'electron'
- import { DESKTOP_IPC } from './ipc.ts'
- import { installWindowsMenu } from './preload-menu.ts'
+diff --git a/apps/desktop/src/preload-caption.ts b/apps/desktop/src/preload-caption.ts
+index 42e09bd..13b1d8a 100644
+--- a/apps/desktop/src/preload-caption.ts
++++ b/apps/desktop/src/preload-caption.ts
+@@ -1,6 +1,5 @@
+ import { WINDOWS_TITLEBAR_HEIGHT } from './windows-layout.ts'
+ /** Workspace caption layout and menus for Windows and Linux. */
+-import { installLinuxCaption } from './linux-caption.ts'
+ import { syncWindowsAppearance } from './preload-windows.ts'
+ import { installCaptionMenu } from './preload-menu.ts'
  
--/** Install the Windows-only titlebar marker and observe application language and palette changes. */
-+/** Install the caption titlebar marker and observe application language and palette changes. */
- export function syncWindowsAppearance(): void {
--  if (process.platform !== 'win32') return
-+  // Linux hides the native menu bar and draws the caption menubar inside the page, so it needs
-+  // the same marker and appearance reporting as Windows.
-+  if (process.platform !== 'win32' && process.platform !== 'linux') return
-   const mark = (): void => {
-     const root = document.documentElement
-     root.dataset.windowsTitlebar = ''
+@@ -23,11 +22,7 @@ export function installWorkspaceCaption(): void {
+       language.disconnect()
+       menu.dispose()
+     }, { once: true })
+-    if (process.platform === 'linux') {
+-      installLinuxCaption()
+-      return
+-    }
+-    syncWindowsAppearance()
++    if (process.platform === 'win32') syncWindowsAppearance()
+   }
+   if (document.readyState === 'loading') window.addEventListener('DOMContentLoaded', install, { once: true })
+   else install()
+diff --git a/apps/desktop/src/preload-welcome.ts b/apps/desktop/src/preload-welcome.ts
+index 4b011c3..6748367 100644
+--- a/apps/desktop/src/preload-welcome.ts
++++ b/apps/desktop/src/preload-welcome.ts
+@@ -1,7 +1,6 @@
+ import type { AccountView, SignInAttemptId } from '@deepseek-ai/dsh-deepseek-account/types'
+ /** Localized welcome copy and write-only credential actions. */
+ 
+-import { installLinuxCaption } from './linux-caption.ts'
+ import { contextBridge, ipcRenderer } from 'electron'
+ import { resolveDesktopLocale } from './locale.ts'
+ import { WELCOME_IPC, type WelcomeApi, type WelcomeNotice, type WelcomeSaveResult } from './welcome-api.ts'
+@@ -9,7 +8,6 @@ import { WELCOME_IPC, type WelcomeApi, type WelcomeNotice, type WelcomeSaveResul
+ const prefix = '--dsh-welcome-locale='
+ const locale = process.argv.find(argument => argument.startsWith(prefix))?.slice(prefix.length)
+ if (locale === undefined) throw new Error('desktop welcome: missing window locale')
+-if (process.platform === 'linux') installLinuxCaption(locale)
+ const api: WelcomeApi = {
+   ...resolveDesktopLocale(locale),
+   analytics: async (eventName, attributes) => {
 diff --git a/apps/desktop/src/welcome-window.ts b/apps/desktop/src/welcome-window.ts
-index 61fda9e..364f580 100644
+index 821e745..364f580 100644
 --- a/apps/desktop/src/welcome-window.ts
 +++ b/apps/desktop/src/welcome-window.ts
-@@ -59,6 +59,8 @@ let disposeActiveHandlers: (() => void) | undefined
+@@ -25,7 +25,6 @@ export function welcomeWindowOptions(platform: NodeJS.Platform, locale: DesktopL
+     show: false,
+     title: locale.messages.welcomeTitle,
+     backgroundColor: platform === 'darwin' || platform === 'win32' ? '#00000000' : '#FFFFFF',
+-    ...(platform === 'linux' ? { frame: false, autoHideMenuBar: true } : {}),
+     ...(platform === 'darwin' ? {
+       titleBarStyle: 'hidden',
+       trafficLightPosition: { x: 21, y: 21 },
+@@ -60,6 +59,8 @@ let disposeActiveHandlers: (() => void) | undefined
  export async function openWelcomeWindow(locale: DesktopLocale, operations: WelcomeOperations): Promise<BrowserWindow> {
    const options = welcomeWindowOptions(process.platform, locale)
    const window = new BrowserWindow(options)
@@ -148,10 +184,10 @@ index 61fda9e..364f580 100644
    let active = true
    const disposeHandlers = (): void => {
 diff --git a/apps/desktop/tests/main-startup.spec.ts b/apps/desktop/tests/main-startup.spec.ts
-index 1dfca8e..bc2fafd 100644
+index 9834dd9..46e67b0 100644
 --- a/apps/desktop/tests/main-startup.spec.ts
 +++ b/apps/desktop/tests/main-startup.spec.ts
-@@ -146,6 +146,7 @@ const harness = await vi.hoisted(async () => {
+@@ -150,6 +150,7 @@ const harness = await vi.hoisted(async () => {
      }
      static getAllWindows() { return windows.filter(window => !window.destroyed) }
      setMenu() {}
@@ -159,103 +195,61 @@ index 1dfca8e..bc2fafd 100644
      getContentBounds() { return { x: 0, y: 0, width: 900, height: 650 } }
      setBounds() {}
      setTitle = vi.fn()
-@@ -1518,22 +1519,25 @@ describe('desktop main startup', () => {
-       item.role ?? (item.type === 'separator' ? 'separator' : item.label)
-     const template = harness.menu.buildFromTemplate.mock.calls
-       .map(call => call[0])
--      .find(items => items.some(item => item.role === 'editMenu'))
-+      .find(items => items.some(item => item.role === 'editMenu' || item.label === en.edit))
-     if (template === undefined) throw new Error('application menu missing')
-     expect(template.map(describeItem)).toEqual(platform === 'darwin'
-       ? ['Desktop test', en.fileMenu, 'editMenu', 'windowMenu']
--      : ['Application', 'editMenu'])
-+      // Electron labels the `editMenu` role in its own locale, which stays English, so the native bar
-+      // declares the same labelled items as the in-page caption menu instead.
-+      : ['Application', en.edit])
-     const describeEdit = (items: MenuItemConstructorOptions[]): unknown[] => items.map(item => Array.isArray(item.submenu)
-       ? [describeItem(item), describeEdit(item.submenu)]
-       : [describeItem(item), item.accelerator, item.visible, item.acceleratorWorksWhenHidden].filter(value => value !== undefined))
--    const edit = template.find(item => item.role === 'editMenu')!.submenu as MenuItemConstructorOptions[] | undefined
-+    const edit = template.find(item => item.role === 'editMenu' || item.label === en.edit)!.submenu as MenuItemConstructorOptions[] | undefined
-     expect(edit === undefined ? undefined : describeEdit(edit)).toEqual(platform === 'darwin'
-       ? [['undo'], ['redo'], ['separator'], ['cut'], ['copy'], ['paste'],
-         ['pasteAndMatchStyle', 'Shift+Command+V'], ['pasteAndMatchStyle', 'Option+Shift+Command+V', false, true],
-         ['delete'], ['selectAll'], ['separator'],
-         [en.substitutionsMenu, [['showSubstitutions'], ['separator'], ['toggleSmartQuotes'], ['toggleSmartDashes'], ['toggleTextReplacement']]],
-         [en.speechMenu, [['startSpeaking'], ['stopSpeaking']]]]
--      : undefined)
-+      : [[en.undo, 'Ctrl+Z'], [en.redo, 'Ctrl+Y'], ['separator'], [en.cut, 'Ctrl+X'], [en.copy, 'Ctrl+C'],
-+        [en.paste, 'Ctrl+V'], [en.delete], ['separator'], [en.selectAll, 'Ctrl+A']])
-     const application = template[0]!.submenu as MenuItemConstructorOptions[]
-     expect(application.filter(item => item.visible !== false).map(describeItem)).toEqual(platform === 'darwin'
-       ? ['about', 'separator', en.settingsMenu, 'separator', en.checkUpdatesMenu, en.cliCommandMenu, 'separator', 'toggleDevTools', 'separator', 'hide', 'hideOthers', 'unhide', 'separator', 'quit']
+@@ -1270,7 +1271,7 @@ describe('desktop main startup', () => {
+         { role: 'toggleDevTools', visible: false, accelerator: 'F12' },
+       ])
+     } else {
+-      expect(window.options).toMatchObject({ frame: false, autoHideMenuBar: true })
++      expect(window.options).not.toHaveProperty('frame')
+       expect(window.options).not.toHaveProperty('backgroundColor')
+       expect(window.options).not.toHaveProperty('titleBarStyle')
+       expect(window.options).not.toHaveProperty('vibrancy')
 diff --git a/apps/desktop/tests/preload-windows.client.spec.ts b/apps/desktop/tests/preload-windows.client.spec.ts
-index e59b7eb..735b77f 100644
+index 9a1e3e4..3378f02 100644
 --- a/apps/desktop/tests/preload-windows.client.spec.ts
 +++ b/apps/desktop/tests/preload-windows.client.spec.ts
-@@ -17,16 +17,8 @@ afterEach(() => {
-   send.mockClear()
- })
- 
--it.each(['darwin', 'linux'] as const)('does not install Windows controls on %s', (platform) => {
--  vi.spyOn(process, 'platform', 'get').mockReturnValue(platform)
--  syncWindowsAppearance()
--  expect(document.documentElement.hasAttribute('data-windows-titlebar')).toBe(false)
--  expect(send).not.toHaveBeenCalled()
--})
--
--it('synchronizes live language and palette changes and stops observing a closed document', async () => {
--  vi.spyOn(process, 'platform', 'get').mockReturnValue('win32')
--  vi.spyOn(document, 'readyState', 'get').mockReturnValue('loading')
-+/** Stubs the computed colours and 2D canvas the caption reads to report an appearance. */
-+function stubCaptionRendering(): void {
-   vi.spyOn(globalThis, 'getComputedStyle').mockImplementation(() => ({
-     backgroundColor: document.body.hasAttribute('data-ds-dark-theme') ? 'oklch(0.2 0 0)' : 'hsl(0 0% 100%)',
-     color: 'black',
-@@ -37,6 +29,29 @@ it('synchronizes live language and palette changes and stops observing a closed
-       ? [0, 0, 0, 255] : context.fillStyle.startsWith('oklch') ? [27, 27, 28, 255] : [255, 255, 255, 255]) }),
-   }
-   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(context as unknown as CanvasRenderingContext2D)
-+}
-+
-+it('does not install Windows controls on darwin', () => {
-+  vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin')
-+  syncWindowsAppearance()
-+  expect(document.documentElement.hasAttribute('data-windows-titlebar')).toBe(false)
-+  expect(send).not.toHaveBeenCalled()
-+})
-+
-+it('installs the caption menubar and reports its appearance on linux', () => {
-+  vi.spyOn(process, 'platform', 'get').mockReturnValue('linux')
-+  stubCaptionRendering()
-+  document.documentElement.lang = 'en'
-+  syncWindowsAppearance()
-+  expect(document.documentElement.hasAttribute('data-windows-titlebar')).toBe(true)
-+  expect(document.documentElement.style.getPropertyValue('--dsh-windows-titlebar-height')).toBe('40px')
-+  expect(send).toHaveBeenCalledWith(DESKTOP_IPC.windowsAppearance, 'en', 'rgba(255, 255, 255, 1)', 'rgba(0, 0, 0, 1)')
-+})
-+
-+it('synchronizes live language and palette changes and stops observing a closed document', async () => {
-+  vi.spyOn(process, 'platform', 'get').mockReturnValue('win32')
-+  vi.spyOn(document, 'readyState', 'get').mockReturnValue('loading')
-+  stubCaptionRendering()
-   document.documentElement.lang = 'en'
-   syncWindowsAppearance()
+@@ -36,7 +36,7 @@ it('shares the workspace menu on Linux without sending native overlay colors', a
+   installWorkspaceCaption()
+   const labels = (): string[] => Array.from(document.querySelector('[data-windows-menu]')!.shadowRoot!.querySelectorAll('button'), button => button.textContent)
+   expect(labels()).toEqual(['Application', 'Edit'])
+-  expect(linuxControls).toHaveBeenCalledOnce()
++  expect(linuxControls).not.toHaveBeenCalled()
+   document.documentElement.lang = 'zh-CN'
+   await vi.waitFor(() => { expect(labels()).toEqual(['应用', '编辑']) })
    expect(send).not.toHaveBeenCalled()
 diff --git a/apps/desktop/tests/welcome-startup.spec.ts b/apps/desktop/tests/welcome-startup.spec.ts
-index 9e365f9..e7a5e0a 100644
+index 7ed8e7b..ccd51cc 100644
 --- a/apps/desktop/tests/welcome-startup.spec.ts
 +++ b/apps/desktop/tests/welcome-startup.spec.ts
-@@ -77,6 +77,7 @@ vi.mock('electron', () => ({
-     static getAllWindows() { return [] }
-     once(name: string, callback: () => void) { if (name === 'ready-to-show') this.ready = callback; return this }
-     on() { return this }
+@@ -33,6 +33,7 @@ const state = vi.hoisted(() => ({
+   closeWelcome: vi.fn(),
+   welcomeClose: vi.fn(),
+   workspaceClose: vi.fn(),
++  minimizeWorkspace: vi.fn(),
+   welcomeContents: { mainFrame: {}, send: vi.fn() },
+   minimizeWelcome: vi.fn(),
+   welcomeLocale: undefined as DesktopLocale | undefined,
+@@ -85,6 +86,8 @@ vi.mock('electron', () => ({
+       if (name === 'close') state.workspaceClose.mockImplementation(callback)
+       return this
+     }
 +    setMenuBarVisibility() {}
++    minimize = state.minimizeWorkspace
      isDestroyed() { return false }
      isMinimized() { return false }
      restore = vi.fn()
+@@ -276,7 +279,8 @@ it.each([['darwin', false], ['linux', false], ['win32', true]] as const)('starts
+     expect(state.quit).not.toHaveBeenCalled()
+     state.workspaceClose({ preventDefault })
+     expect(preventDefault).toHaveBeenCalledOnce()
+-    expect(state.quit).toHaveBeenCalledOnce()
++    expect(state.minimizeWorkspace).toHaveBeenCalledOnce()
++    expect(state.quit).not.toHaveBeenCalled()
+     state.quit.mockClear()
+   }
+   expect(state.loadWorkspace).not.toHaveBeenCalled()
 diff --git a/apps/desktop/tests/welcome-window.spec.ts b/apps/desktop/tests/welcome-window.spec.ts
-index 6d2807c..2100de7 100644
+index 18e1d30..f1844b4 100644
 --- a/apps/desktop/tests/welcome-window.spec.ts
 +++ b/apps/desktop/tests/welcome-window.spec.ts
 @@ -33,6 +33,7 @@ function createWindow() {
@@ -266,3 +260,12 @@ index 6d2807c..2100de7 100644
      once: vi.fn<(name: string, callback: () => void) => void>(),
    }
  }
+@@ -69,7 +70,7 @@ describe('desktop welcome window', () => {
+       expect(options.backgroundMaterial).toBe('acrylic')
+       expect(options.titleBarOverlay).toMatchObject({ height: 42 })
+     } else {
+-      expect(options).toMatchObject({ frame: false, autoHideMenuBar: true })
++      expect(options).not.toHaveProperty('frame')
+       expect(options.backgroundColor).toBe('#FFFFFF')
+       expect(options.vibrancy).toBeUndefined()
+       expect(options.backgroundMaterial).toBeUndefined()

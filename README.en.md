@@ -172,7 +172,6 @@ problem, please open an [issue](https://github.com/ffyfox/dsh-desktop-linux/issu
 - **GNOME shows no tray by default — install and enable the extension.** Install `gnome-shell-extension-appindicator` (preinstalled on Ubuntu; install manually on Debian / Fedora), **log out and back in**, then enable `ubuntu-appindicators@ubuntu.com`. Without an active tray host, a hidden window can only be recovered by launching the application again.
 - **The AppImage needs FUSE 2 (`libfuse.so.2`) on the system.** Mainstream distributions now install only FUSE 3 by default, so running the AppImage directly fails with `dlopen(): error loading libfuse.so.2`. Install the matching package — Fedora `sudo dnf install fuse-libs`, Debian 13 and Ubuntu 24.04+ `sudo apt install libfuse2t64` (`libfuse2` on Ubuntu 22.04) — or bypass it with `APPIMAGE_EXTRACT_AND_RUN=1 ./deepseek-harness-*.AppImage`.
 - **No auto-update.** Upstream's update channels only target Windows and macOS; the Linux build embeds no update policy and does not auto-update.
-- **AppImage does not offer "Manage dsh Command…".** AppImage mounts at a temporary directory on each launch, so a persistent symlink cannot point into it; for the terminal command, use the deb / rpm / Arch package or install the official CLI separately.
 - **Unsigned.** Artifacts are unsigned builds; releases include `SHA256SUMS` and GitHub build provenance.
 
 ## License

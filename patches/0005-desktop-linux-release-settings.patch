@@ -1,5 +1,5 @@
 diff --git a/apps/desktop/scripts/desktop-toolchain-preflight.ts b/apps/desktop/scripts/desktop-toolchain-preflight.ts
-index 176f919..f8bcc6a 100644
+index 1e0a414..029dc46 100644
 --- a/apps/desktop/scripts/desktop-toolchain-preflight.ts
 +++ b/apps/desktop/scripts/desktop-toolchain-preflight.ts
 @@ -13,6 +13,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
@@ -8,9 +8,9 @@ index 176f919..f8bcc6a 100644
  import { promisify } from 'node:util'
 +import { resolveDesktopLinuxFormats } from './desktop-linux-packages.mjs'
  
+ import { nativeBuildEnvironment } from './native-package-builds.mjs'
  import { scrubWindowsSigningEnvironment } from './windows-sign.mjs'
- 
-@@ -45,6 +46,16 @@ async function probeTar(): Promise<string | undefined> {
+@@ -46,6 +47,16 @@ async function probeTar(): Promise<string | undefined> {
    }
  }
  
@@ -27,7 +27,7 @@ index 176f919..f8bcc6a 100644
  async function probeWindowsInstallerToolchain(environment: NodeJS.ProcessEnv): Promise<DesktopToolchainProbeFailure[]> {
    const failures: DesktopToolchainProbeFailure[] = []
    try {
-@@ -92,6 +103,12 @@ export async function probeDesktopToolchain(
+@@ -101,6 +112,12 @@ export async function probeDesktopToolchain(
    const tar = await probeTar()
    if (tar !== undefined) failures.push({ tool: 'tar', detail: tar })
    if (platform === 'win32') failures.push(...await probeWindowsInstallerToolchain(environment))

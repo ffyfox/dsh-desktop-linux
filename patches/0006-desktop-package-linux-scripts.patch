@@ -1,11 +1,11 @@
 diff --git a/apps/desktop/package.json b/apps/desktop/package.json
-index 0af3bef..399e437 100644
+index b3ce7f2..2042b26 100644
 --- a/apps/desktop/package.json
 +++ b/apps/desktop/package.json
-@@ -42,6 +42,10 @@
-     "package:win:x64": "tsx scripts/package-target.ts win-x64",
-     "package:win:x64:unsigned": "tsx scripts/package-target.ts win-x64 --unsigned",
-     "package:win:x64:dir": "tsx scripts/package-target.ts win-x64 --dir",
+@@ -46,6 +46,10 @@
+     "package:win:arm64": "tsx scripts/package-target.ts win-arm64",
+     "package:win:arm64:unsigned": "tsx scripts/package-target.ts win-arm64 --unsigned",
+     "package:win:arm64:dir": "tsx scripts/package-target.ts win-arm64 --dir",
 +    "package:linux:x64:unsigned": "tsx scripts/package-target.ts linux-x64 --unsigned",
 +    "package:linux:x64:unsigned:dir": "tsx scripts/package-target.ts linux-x64 --unsigned --dir",
 +    "package:linux:arm64:unsigned": "tsx scripts/package-target.ts linux-arm64 --unsigned",

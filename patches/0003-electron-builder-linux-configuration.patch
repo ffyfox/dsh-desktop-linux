@@ -1,8 +1,16 @@
 diff --git a/apps/desktop/electron-builder.config.d.mts b/apps/desktop/electron-builder.config.d.mts
-index e90fafe..a57d536 100644
+index e90fafe..259a821 100644
 --- a/apps/desktop/electron-builder.config.d.mts
 +++ b/apps/desktop/electron-builder.config.d.mts
-@@ -38,6 +38,19 @@ export interface DesktopElectronBuilderConfig {
+@@ -11,6 +11,7 @@ export interface DesktopElectronBuilderConfig {
+   }
+   readonly files: readonly [...string[], { readonly from: string, readonly to: 'dsh', readonly filter: readonly ['**/*'] }, { readonly from: string, readonly to: 'dsh/node_modules', readonly filter: readonly ['**/*'] }]
+   readonly extraMetadata: { readonly dshDesktopAppId: string }
++  readonly asar: boolean
+   readonly asarUnpack: readonly string[]
+   readonly extraResources: readonly { readonly from: string, readonly to: 'runtime' | 'icon.png' | 'tray.ico' }[]
+   readonly mac: {
+@@ -38,6 +39,19 @@ export interface DesktopElectronBuilderConfig {
        readonly signingHashAlgorithms: readonly string[]
      }
    }
@@ -23,7 +31,7 @@ index e90fafe..a57d536 100644
      readonly uninstallDisplayName: '${productName}'
      readonly include: string
 diff --git a/apps/desktop/scripts/electron-builder-config.mjs b/apps/desktop/scripts/electron-builder-config.mjs
-index 8061e54..61b9c71 100644
+index 660248f..0fe4ba5 100644
 --- a/apps/desktop/scripts/electron-builder-config.mjs
 +++ b/apps/desktop/scripts/electron-builder-config.mjs
 @@ -28,6 +28,7 @@ import {
@@ -31,11 +39,11 @@ index 8061e54..61b9c71 100644
  import { resolveDesktopBuildVersion } from './desktop-build-version.mjs'
  import { resolveDesktopPolicyEnvironment } from './desktop-policy-environment.mjs'
 +import { resolveDesktopLinuxFormats, resolveDesktopLinuxPackageMetadata } from './desktop-linux-packages.mjs'
- import { desktopArtifactOutput, desktopTargetBuildPaths, resolveDesktopBuildTarget } from './desktop-build-paths.mjs'
+ import { desktopArtifactOutput, desktopTargetBuildPaths, desktopTargetPlatform, resolveDesktopBuildTarget } from './desktop-build-paths.mjs'
  import { installWindowsDirectoryInstaller } from './windows-directory-installer.mjs'
  import { preserveWindowsRuntimeSignature, signWindowsCode } from './windows-runtime-signature.mjs'
-@@ -69,6 +70,8 @@ export function createElectronBuilderConfig(
-   const packagesMacOS = targetPlatform === 'darwin' || (targetPlatform === undefined && hostPlatform === 'darwin')
+@@ -68,6 +69,8 @@ export function createElectronBuilderConfig(
+   const packagesMacOS = resolvedPlatform === 'darwin'
    const packagesWindows = resolvedPlatform === 'win32'
    const policy = !packagesWindows && unsigned ? undefined : resolveDesktopPolicyEnvironment(env)
 +  const linuxFormats = resolvedPlatform === 'linux' ? resolveDesktopLinuxFormats(env) : undefined
@@ -43,59 +51,38 @@ index 8061e54..61b9c71 100644
    if (resolvedPlatform === 'win32') installWindowsDirectoryInstaller()
    const macOSSigning = packagesMacOS && !unsigned ? resolveMacOSSigningEnvironment(env) : undefined
    if (packagesMacOS && !unsigned && !skipNotarization) resolveMacOSNotarizationEnvironment(env)
-@@ -122,6 +125,10 @@ export function createElectronBuilderConfig(
+@@ -120,6 +123,7 @@ export function createElectronBuilderConfig(
        dshDesktopAppId: appId,
        dshDesktopUpdateChannel: update?.channel ?? resolveDesktopUpdateChannel(env),
        ...(policy === undefined ? {} : { dshMandatoryUpdatePolicy: policy }),
-+      // Read by Electron as the window app_id and by the Linux target as the .desktop filename.
-+      ...(resolvedPlatform === 'linux' ? { desktopName: 'deepseek-harness' } : {}),
-+      // fpm takes the project URL from the packaged manifest when it builds a Debian or RPM control file.
 +      ...(linuxPackages === undefined ? {} : { homepage: linuxPackages.homepage }),
        ...buildVersion === productVersion ? {} : { version: buildVersion },
        ...packaged === undefined ? {} : { dshBuildCommit: packaged.commit, dshBuildDirty: packaged.dirty },
      },
-@@ -131,7 +138,7 @@ export function createElectronBuilderConfig(
+@@ -129,7 +133,8 @@ export function createElectronBuilderConfig(
      // Unsigned builds carry their own suffix so a shared file can never pass for a release artifact.
      artifactName: `deepseek-harness-\${version}-\${os}-\${arch}${output.suffix}.\${ext}`,
      directories: { output: output.directory },
 -    asar: true,
++    // The standalone Linux Host uses Node, which needs a real resources/app/dsh directory.
 +    asar: resolvedPlatform !== 'linux',
      electronDist: buildPaths.electron,
      electronFuses: { runAsNode: true },
      beforeBuild: async () => {
-@@ -267,11 +274,47 @@ export function createElectronBuilderConfig(
-     // The static AppImage runtime avoids libfuse2. Recheck first launch as a regular user after upgrades.
-     ...(resolvedPlatform === 'linux' ? { toolsets: { appimage: '1.0.3' } } : {}),
-     linux: {
--      executableName: 'deepseek-harness',
--      executableArgs: [],
+@@ -268,9 +273,30 @@ export function createElectronBuilderConfig(
+       syncDesktopName: true,
+       executableName: 'deepseek-harness',
+       executableArgs: [],
 -      icon: fileURLToPath(new URL('../resources/icon-windows.png', import.meta.url)),
-+      // Linux shares macOS's artwork. The SVG rather than the PNG: a single PNG file is installed
-+      // as-is at its own pixel size, which put the icon at hicolor/1024x1024/apps — a directory
-+      // several distributions' hicolor index.theme does not declare, leaving it unresolvable. SVG
-+      // installs to hicolor/scalable/apps, which every hicolor index.theme declares.
 +      icon: fileURLToPath(new URL('../resources/icon-macos.svg', import.meta.url)),
        category: 'Development',
 -      target: ['AppImage'],
-+      // electron-builder otherwise derives the command from the scoped package name.
-+      executableName: 'deepseek-harness',
-+      // Electron derives the window app_id from desktopName, and StartupWMClass has to match it for a
-+      // desktop environment to associate the running window with this entry.
-+      syncDesktopName: true,
-+      // fpm writes the synopsis as the Debian Description's first line and as the RPM Summary. Debian
-+      // policy requires a nonempty synopsis there, and an unset one leaves that line blank.
-+      synopsis: 'DeepSeek Harness desktop application',
-+      // fpm records the maintainer in the Debian control file and the RPM header; AppImage carries none.
-+      ...(linuxPackages === undefined ? {} : { maintainer: linuxPackages.maintainer }),
 +      target: linuxFormats ?? ['AppImage'],
++      ...(linuxPackages === undefined ? {} : {
++        synopsis: 'DeepSeek Harness desktop application',
++        maintainer: linuxPackages.maintainer,
++      }),
 +    },
-+    // The legacy AppImage toolset otherwise writes "Exec=AppRun --no-sandbox %U", which turns off the
-+    // Chromium sandbox for every launch from the desktop menu. An explicitly empty argument list keeps
-+    // that flag out of the entry and leaves AppRun's own "unshare -Ur true" probe in charge: it adds the
-+    // flag only where user namespaces are unavailable. Scoped to this target because the fpm targets
-+    // take executableArgs from the linux options, where an empty array would leave a double space in
-+    // their Exec line.
-+    appImage: { executableArgs: [] },
 +    // fpm derives the package name from the scoped package.json name and otherwise falls back to the
 +    // product name, which contains a space. The Debian backend silently rewrites that, but rpmbuild
 +    // rejects it with "Tag takes single token only", so both formats name the package explicitly.
@@ -116,22 +103,48 @@ index 8061e54..61b9c71 100644
      nsis: {
        uninstallDisplayName: '${productName}',
 diff --git a/apps/desktop/tests/installer-packaging.spec.ts b/apps/desktop/tests/installer-packaging.spec.ts
-index a0288fc..ed81caf 100644
+index c7f9177..6cac234 100644
 --- a/apps/desktop/tests/installer-packaging.spec.ts
 +++ b/apps/desktop/tests/installer-packaging.spec.ts
-@@ -23,7 +23,7 @@ describe('installer preparation preserves application dependencies', () => {
-   it('stages a local Linux AppImage with a named executable and no publish provider', async () => {
-     const { createElectronBuilderConfig } = await import('../scripts/electron-builder-config.mjs')
-     const config = createElectronBuilderConfig({ DSH_DESKTOP_APP_ID: 'com.deepseek.harness', DSH_DESKTOP_UNSIGNED: '1' }, 'linux', 'x64')
--    expect(config).toMatchObject({ toolsets: { appimage: '1.0.3' }, linux: { target: ['AppImage'], executableName: 'deepseek-harness', executableArgs: [] }, publish: null })
-+    expect(config).toMatchObject({ toolsets: { appimage: '1.0.3' }, linux: { target: ['AppImage'], executableName: 'deepseek-harness' }, appImage: { executableArgs: [] }, publish: null })
-     expect(config.files).toContainEqual(expect.objectContaining({ to: 'dsh' }))
+@@ -28,6 +28,7 @@ describe('installer preparation preserves application dependencies', () => {
      expect(config.files).toContainEqual(expect.objectContaining({ to: 'dsh/node_modules' }))
      expect(config.extraResources).not.toContainEqual(expect.objectContaining({ to: 'dsh' }))
-@@ -142,6 +142,32 @@ describe('installer preparation preserves application dependencies', () => {
+     expect(config.directories.output).toContain('linux-x64')
++    expect(config.asar).toBe(false)
+     expect(config.extraMetadata).not.toHaveProperty('dshMandatoryUpdatePolicy')
+   })
+ 
+@@ -84,6 +85,7 @@ describe('installer preparation preserves application dependencies', () => {
+       const { createElectronBuilderConfig } = await import('../electron-builder.config.mjs')
+       const config = createElectronBuilderConfig(env, platform, 'x64')
+       expect(config).not.toHaveProperty('toolsets')
++      expect(config.asar).toBe(true)
+       const metadataPackager = new Packager({ projectDir: tmpdir() })
+       const metadata: unknown = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
+       Object.defineProperties(metadataPackager, {
+@@ -142,6 +144,51 @@ describe('installer preparation preserves application dependencies', () => {
      expect(config.artifactName).toBe('deepseek-harness-${version}-${os}-${arch}-unsigned.${ext}')
    })
  
++  it.each(['deb', 'rpm', 'AppImage,deb,rpm'])('selects Linux formats %s and supplies package metadata', async formats => {
++    const { createElectronBuilderConfig } = await import('../scripts/electron-builder-config.mjs')
++    const config = createElectronBuilderConfig({
++      DSH_DESKTOP_APP_ID: 'com.example.installer',
++      DSH_DESKTOP_UNSIGNED: '1',
++      DSH_DESKTOP_TARGET_FORMATS: formats,
++      DSH_DESKTOP_LINUX_MAINTAINER: 'Example Maintainer <maintainer@example.com>',
++      DSH_DESKTOP_LINUX_HOMEPAGE: 'https://example.com',
++    }, 'linux', 'arm64')
++    expect(config.linux.target).toEqual(formats.split(','))
++    expect(config.asar).toBe(false)
++    expect(config).toMatchObject({
++      extraMetadata: { homepage: 'https://example.com' },
++      linux: { maintainer: 'Example Maintainer <maintainer@example.com>', synopsis: 'DeepSeek Harness desktop application' },
++      deb: { packageName: 'deepseek-harness', packageCategory: 'devel' },
++      rpm: { packageName: 'deepseek-harness', packageCategory: 'Development/Tools' },
++    })
++  })
++
 +  it('keeps explicit deb and rpm dependencies without libXScreenSaver', async () => {
 +    const { createElectronBuilderConfig } = await import('../scripts/electron-builder-config.mjs')
 +    const config = createElectronBuilderConfig({
