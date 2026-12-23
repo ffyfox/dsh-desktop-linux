@@ -15,20 +15,20 @@ index 0000000..cb18b79
 +  return process.platform === 'linux' && process.env.DSH_DESKTOP_FRAMELESS === '1'
 +}
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index 1e0938e..b3a4ed5 100644
+index 269b317..d9d962b 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
-@@ -39,7 +39,9 @@ import { DesktopBackendController } from './backend-controller.ts'
+@@ -40,7 +40,9 @@ import { DesktopBackendController } from './backend-controller.ts'
  import { DESKTOP_IPC, SCHEME, assertDesktopSender, type DesktopUpdateState } from './ipc.ts'
  import { readDeviceInfo } from './device-info.ts'
  import { GLASS_ARGUMENT, desktopGlass, glassTint } from './glass-mode.ts'
 +import { desktopFrameless } from './frameless-mode.ts'
  import { glassDocument } from './glass-document.ts'
 +import { WAYLAND_CSD_ARGUMENT, markWaylandCsd, waylandClient } from './wayland-csd.ts'
- import { desktopUpdateReadyConfirmation, formatDesktopMessage, resolveDesktopLocale, resolveDesktopStartupLocale } from './locale.ts'
+ import { desktopUpdateReadyConfirmation, desktopUpdateWarning, formatDesktopMessage, resolveDesktopLocale, resolveDesktopStartupLocale } from './locale.ts'
  import type { DesktopMessages } from './locale.ts'
  import { claimDesktopSingleInstance } from './single-instance.ts'
-@@ -271,8 +273,20 @@ function platformLoginUrl(authorizeUrl: string): string {
+@@ -297,8 +299,20 @@ function platformLoginUrl(authorizeUrl: string): string {
    return url.href
  }
  
@@ -50,7 +50,7 @@ index 1e0938e..b3a4ed5 100644
    const window = new BrowserWindow({
      width: 1280,
      height: 820,
-@@ -291,6 +305,13 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
+@@ -317,6 +331,13 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
        titleBarOverlay: { height: WINDOWS_TITLEBAR_HEIGHT, color: chromeFallbackFill(),
          symbolColor: nativeTheme.shouldUseDarkColors ? '#f9fafb' : '#0f1115' },
      } : {}),
@@ -64,7 +64,7 @@ index 1e0938e..b3a4ed5 100644
      // hiddenInset places traffic lights inside the sidebar; sidebar vibrancy
      // needs a transparent window background to show through the page.
      ...(process.platform === 'darwin' ? {
-@@ -314,8 +335,13 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
+@@ -340,8 +361,13 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
        webviewTag: primary,
        devTools: true,
        ...(glass ? { additionalArguments: [GLASS_ARGUMENT] } : {}),
@@ -78,16 +78,7 @@ index 1e0938e..b3a4ed5 100644
    // Linux draws the caption menubar inside the page; a native menu bar would double that strip.
    // The application menu stays set so its accelerators keep working. Glass mode has no caption,
    // so the menu bar auto-hides instead and Alt reveals it, keeping the menu out of the window's content.
-@@ -327,7 +353,7 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
-     if (['http:', 'https:'].includes(new URL(url).protocol)) void shell.openExternal(url)
-     return { action: 'deny' }
-   })
--  if (process.platform === 'darwin' || process.platform === 'win32') {
-+  if (process.platform === 'darwin' || process.platform === 'win32' || frameless) {
-     // Fullscreen hides native window controls; overlays drop their caption clearance.
-     const sendFullscreen = (): void => {
-       if (!window.isDestroyed()) window.webContents.send(DESKTOP_IPC.windowFullscreen, window.isFullScreen())
-@@ -408,6 +434,11 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
+@@ -442,6 +468,11 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
  }
  
  async function main(): Promise<void> {
@@ -96,10 +87,10 @@ index 1e0938e..b3a4ed5 100644
 +  if (desktopGlass() && desktopFrameless()) {
 +    console.error('dsh desktop: DSH_DESKTOP_FRAMELESS=1 takes precedence over DSH_DESKTOP_GLASS; glass mode is off')
 +  }
-   const desktopSettings = await readDesktopSettings(app.getPath('userData'))
-   void pruneCrashReports(app.getPath('logs'))
-   const journalDirectory = process.env.DSH_DESKTOP_UPDATE_JOURNAL_DIR
-@@ -875,7 +906,7 @@ async function main(): Promise<void> {
+   const manifest: unknown = JSON.parse(await readFile(join(app.getAppPath(), 'package.json'), 'utf8'))
+   const defaultChannel = typeof manifest === 'object' && manifest !== null
+     && 'dshDesktopUpdateChannel' in manifest && manifest.dshDesktopUpdateChannel === 'develop' ? 'develop' : 'stable'
+@@ -914,7 +945,7 @@ async function main(): Promise<void> {
        if (url.pathname === '/' || url.pathname === '/index.html' || url.pathname.startsWith('/assets/')
          || ['/favicon.svg', '/manifest.webmanifest'].includes(url.pathname)) {
          const root = join(resources.dsh, 'node_modules', '@deepseek-ai', 'dsh-web-frontend', 'dist')
@@ -108,7 +99,25 @@ index 1e0938e..b3a4ed5 100644
            ? serveWebDocument(request, root, glassDocument(glassTint()))
            : serveWebDocument(request, root)
        }
-@@ -1444,8 +1475,10 @@ async function main(): Promise<void> {
+@@ -1427,7 +1458,7 @@ async function main(): Promise<void> {
+     const items = (): MenuItemConstructorOptions[] => {
+       if (process.platform === 'win32') return windowsDevToolsShortcuts
+       // The hidden Quit menu item registers Ctrl+Q for the custom Linux caption.
+-      if (process.platform === 'linux' && !desktopGlass()) return [...windowsDevToolsShortcuts, { ...quitMenuItem(), visible: false }]
++      if (process.platform === 'linux' && !glassLayout()) return [...windowsDevToolsShortcuts, { ...quitMenuItem(), visible: false }]
+       return [{
+         label: darwin ? app.name : currentDesktopLocale().messages.application,
+         submenu: [...applicationItems(), devToolsF12Shortcut],
+@@ -1503,7 +1534,7 @@ async function main(): Promise<void> {
+       })
+     })
+   }
+-  if (process.platform === 'win32') {
++  if (process.platform === 'win32' || process.platform === 'linux') {
+     ipcMain.on(DESKTOP_IPC.windowsAppearance, (event, color: unknown, symbolColor: unknown) => {
+       if (mainWindow === undefined || event.sender !== mainWindow.webContents
+         || event.senderFrame !== mainWindow.webContents.mainFrame) return
+@@ -1512,8 +1543,10 @@ async function main(): Promise<void> {
        // Empty colors precede client stylesheet installation; only CSS color values cross IPC.
        const validColor = (value: unknown): value is string => typeof value === 'string'
          && /^(?:#[\da-f]{3,8}|rgba?\([\d.,%\s]+\))$/iu.test(value)
@@ -121,11 +130,38 @@ index 1e0938e..b3a4ed5 100644
      })
    }
  
+diff --git a/apps/desktop/src/preload-caption.ts b/apps/desktop/src/preload-caption.ts
+index e4c142f..82b28b2 100644
+--- a/apps/desktop/src/preload-caption.ts
++++ b/apps/desktop/src/preload-caption.ts
+@@ -1,3 +1,4 @@
++import { WAYLAND_CSD_ARGUMENT } from './wayland-csd.ts'
+ import { GLASS_ARGUMENT } from './glass-mode.ts'
+ import { WINDOWS_TITLEBAR_HEIGHT } from './windows-layout.ts'
+ /** Workspace caption layout and menus for Windows and Linux. */
+@@ -11,6 +12,8 @@ export function installWorkspaceCaption(): void {
+   const mark = (): void => {
+     const root = document.documentElement
+     root.dataset.windowsTitlebar = ''
++    // Bridge the native overlay inset into CSS modules without rewriting the env() name.
++    root.style.setProperty('--dsh-windows-titlebar-x', 'env(titlebar-area-x, 0px)')
+     root.style.setProperty('--dsh-windows-titlebar-height', `${WINDOWS_TITLEBAR_HEIGHT}px`)
+   }
+   // The root can be absent before the HTML parser creates it.
+@@ -24,7 +27,7 @@ export function installWorkspaceCaption(): void {
+       language.disconnect()
+       menu.dispose()
+     }, { once: true })
+-    if (process.platform === 'win32') syncWindowsAppearance()
++    if (process.platform === 'win32' || process.argv.includes(WAYLAND_CSD_ARGUMENT)) syncWindowsAppearance()
+   }
+   if (document.readyState === 'loading') window.addEventListener('DOMContentLoaded', install, { once: true })
+   else install()
 diff --git a/apps/desktop/src/preload-menu.ts b/apps/desktop/src/preload-menu.ts
-index f0d68d4..2c07fa2 100644
+index 9a08752..b722854 100644
 --- a/apps/desktop/src/preload-menu.ts
 +++ b/apps/desktop/src/preload-menu.ts
-@@ -12,8 +12,11 @@ export function installWindowsMenu(): { update(): void; dispose(): void } {
+@@ -12,8 +12,11 @@ export function installCaptionMenu(): { update(): void; dispose(): void } {
    host.dataset.windowsMenu = ''
    const shadow = host.attachShadow({ mode: 'open' })
    const style = document.createElement('style')
@@ -138,55 +174,8 @@ index f0d68d4..2c07fa2 100644
        height: var(--dsh-windows-titlebar-height); display: flex; align-items: center;
        font-family: var(--dsw-font-family); -webkit-app-region: no-drag; }
      :host-context(html[data-fullscreen]) { display: none; }
-diff --git a/apps/desktop/src/preload-platform.ts b/apps/desktop/src/preload-platform.ts
-index 1e197b0..ab1f1cf 100644
---- a/apps/desktop/src/preload-platform.ts
-+++ b/apps/desktop/src/preload-platform.ts
-@@ -2,6 +2,7 @@
- 
- import { ipcRenderer } from 'electron'
- import { DESKTOP_IPC } from './ipc.ts'
-+import { WAYLAND_CSD_ARGUMENT } from './wayland-csd.ts'
- 
- /**
-  * Sets `data-platform` (e.g. `darwin`) on `<html>`, deferring to DOMContentLoaded
-@@ -17,13 +18,15 @@ export function markDocumentPlatform(): void {
- }
- 
- /**
-- * Mirrors the window's macOS and Windows fullscreen state onto `<html data-fullscreen>` so
-- * CSS drops the clearance for hidden native window controls. The main
-- * process sends the state on every transition and after each load.
-+ * Mirrors the window's fullscreen state onto `<html data-fullscreen>` so CSS drops the
-+ * clearance for hidden native window controls. The main process sends the state on every
-+ * transition and after each load on macOS, Windows, and the Linux frameless window.
-  */
- export function syncWindowFullscreen(): void {
--  // The main process sends this IPC only on macOS and Windows; other platforms need no listener.
--  if (process.platform !== 'darwin' && process.platform !== 'win32') return
-+  // The main process sends this IPC only on macOS, Windows, and the client-framed Linux window;
-+  // decorated and glass Linux windows need no listener.
-+  if (process.platform !== 'darwin' && process.platform !== 'win32'
-+    && !(process.platform === 'linux' && process.argv.includes(WAYLAND_CSD_ARGUMENT))) return
-   ipcRenderer.on(DESKTOP_IPC.windowFullscreen, (_event, fullscreen: boolean) => {
-     const root = document.documentElement as HTMLElement | null
-     if (root === null) return
-diff --git a/apps/desktop/src/preload-windows.ts b/apps/desktop/src/preload-windows.ts
-index aa938fc..2618d1c 100644
---- a/apps/desktop/src/preload-windows.ts
-+++ b/apps/desktop/src/preload-windows.ts
-@@ -16,6 +16,9 @@ export function syncWindowsAppearance(): void {
-     const root = document.documentElement
-     root.dataset.windowsTitlebar = ''
-     root.style.setProperty('--dsh-windows-titlebar-height', `${WINDOWS_TITLEBAR_HEIGHT}px`)
-+    // Bridge env(titlebar-area-x) through a custom property: LightningCSS CSS Modules hashes
-+    // non-standard env() names inside .module.css bundles.
-+    root.style.setProperty('--dsh-windows-titlebar-x', 'env(titlebar-area-x, 0px)')
-   }
-   // The root can be absent before the HTML parser creates it.
-   if ((document.documentElement as HTMLElement | null) !== null) mark()
 diff --git a/apps/desktop/src/update-overlay.ts b/apps/desktop/src/update-overlay.ts
-index 0de1246..caaaa83 100644
+index c801f33..0a43544 100644
 --- a/apps/desktop/src/update-overlay.ts
 +++ b/apps/desktop/src/update-overlay.ts
 @@ -2,6 +2,7 @@
@@ -201,7 +190,7 @@ index 0de1246..caaaa83 100644
    loadURL(url: string): Promise<void>
  }
  
--type UpdateOwner = Pick<BrowserWindow, 'getContentBounds' | 'isDestroyed' | 'isFocused'>
+-type UpdateOwner = Pick<BrowserWindow, 'getContentBounds' | 'isFullScreen' | 'isDestroyed' | 'isFocused'>
 +type UpdateOwner = Pick<BrowserWindow, 'getContentBounds' | 'isDestroyed' | 'isFocused' | 'isMaximized' | 'isFullScreen'>
    & Pick<EventEmitter, 'on' | 'once' | 'off'> & {
      readonly webContents: Pick<EventEmitter, 'prependListener' | 'off'> & Pick<WebContents, 'focus'>
@@ -210,7 +199,7 @@ index 0de1246..caaaa83 100644
    }
  
  /** Tracks isolated update views and each owner's keyboard-blocking revision. */
-@@ -46,18 +47,22 @@ export class DesktopUpdateOverlays {
+@@ -46,20 +47,24 @@ export class DesktopUpdateOverlays {
      const input = this.inputs.get(parent) ?? { revision: 0, active: 0, get blocked() { return this.active > 0 } }
      this.inputs.set(parent, input)
      input.active++; input.revision++
@@ -218,8 +207,8 @@ index 0de1246..caaaa83 100644
 +    const framed = waylandCsdFramed(parent)
      const resize = (): void => {
        const { width, height } = parent.getContentBounds()
--      const top = process.platform === 'win32' ? WINDOWS_TITLEBAR_HEIGHT : 0
-+      const top = process.platform === 'win32' || framed ? WINDOWS_TITLEBAR_HEIGHT : 0
+       const caption = process.platform === 'win32' || (process.platform === 'linux' && !parent.isFullScreen())
+       const top = caption ? WINDOWS_TITLEBAR_HEIGHT : 0
        view.setBounds({ x: 0, y: top, width, height: Math.max(0, height - top) })
 +      if (framed) view.setBorderRadius(waylandCsdRadius(parent))
      }
@@ -231,20 +220,24 @@ index 0de1246..caaaa83 100644
 +    let stopLayout = (): void => { parent.off('resize', resize) }
      const release = (): void => {
 -      parent.off('resize', resize)
+-      if (process.platform === 'linux') {
 +      stopLayout()
-       parent.off('focus', focus)
-       parent.off('closed', destroy)
-       ownerContents.off('before-input-event', block)
-@@ -70,7 +75,8 @@ export class DesktopUpdateOverlays {
++      if (!framed && process.platform === 'linux') {
+         parent.off('enter-full-screen', resize)
+         parent.off('leave-full-screen', resize)
+       }
+@@ -75,8 +80,9 @@ export class DesktopUpdateOverlays {
      view.setBackgroundColor('#00000000')
      parent.contentView.addChildView(view)
      resize()
 -    parent.on('resize', resize)
+-    if (process.platform === 'linux') {
 +    if (framed) stopLayout = onWaylandCsdLayout(parent, resize)
 +    else parent.on('resize', resize)
-     parent.on('focus', focus)
-     parent.once('closed', destroy)
-     ownerContents.prependListener('before-input-event', block)
++    if (!framed && process.platform === 'linux') {
+       parent.on('enter-full-screen', resize)
+       parent.on('leave-full-screen', resize)
+     }
 diff --git a/apps/desktop/src/wayland-csd.ts b/apps/desktop/src/wayland-csd.ts
 new file mode 100644
 index 0000000..090977d
@@ -440,7 +433,7 @@ index 0000000..033f02d
 +  })
 +})
 diff --git a/apps/desktop/tests/main-startup.spec.ts b/apps/desktop/tests/main-startup.spec.ts
-index 2b36550..fe84782 100644
+index e8b36cb..a6cb590 100644
 --- a/apps/desktop/tests/main-startup.spec.ts
 +++ b/apps/desktop/tests/main-startup.spec.ts
 @@ -4,6 +4,7 @@ import type { DesktopNodeRuntime } from '../src/node-environment.ts'
@@ -451,7 +444,7 @@ index 2b36550..fe84782 100644
  import { glassDocument } from '../src/glass-document.ts'
  import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
  import type { IpcMainInvokeEvent } from 'electron'
-@@ -1406,6 +1407,120 @@ describe('desktop main startup', () => {
+@@ -1424,6 +1425,120 @@ describe('desktop main startup', () => {
      expect(window.options).not.toHaveProperty('webPreferences.additionalArguments')
    })
  
@@ -538,7 +531,7 @@ index 2b36550..fe84782 100644
 +    await harness.preparing.promise
 +    const window = harness.windows[0]!
 +    const listener = harness.ipcOn.mock.calls.find(([channel]) => channel === DESKTOP_IPC.windowsAppearance)![1]
-+    listener({ sender: window.webContents, senderFrame: window.webContents.mainFrame }, 'en', 'rgb(249, 250, 251)', '#0f1115')
++    listener({ sender: window.webContents, senderFrame: window.webContents.mainFrame }, 'rgb(249, 250, 251)', '#0f1115')
 +    expect(window.setTitleBarOverlay).toHaveBeenCalledWith({ color: 'rgb(249, 250, 251)', symbolColor: '#0f1115' })
 +  })
 +
@@ -548,7 +541,7 @@ index 2b36550..fe84782 100644
 +    await harness.preparing.promise
 +    const window = harness.windows[0]!
 +    const listener = harness.ipcOn.mock.calls.find(([channel]) => channel === DESKTOP_IPC.windowsAppearance)![1]
-+    listener({ sender: window.webContents, senderFrame: window.webContents.mainFrame }, 'en', '#ffffff', '#000000')
++    listener({ sender: window.webContents, senderFrame: window.webContents.mainFrame }, '#ffffff', '#000000')
 +    expect(window.setTitleBarOverlay).not.toHaveBeenCalled()
 +  })
 +
@@ -573,49 +566,24 @@ index 2b36550..fe84782 100644
      const { serveWebDocument } = await import('../src/web-document.ts')
      vi.mocked(serveWebDocument).mockResolvedValue(new Response('shell document'))
 diff --git a/apps/desktop/tests/preload-menu.client.spec.ts b/apps/desktop/tests/preload-menu.client.spec.ts
-index a106e82..16897a3 100644
+index 099dc6c..7ec10e8 100644
 --- a/apps/desktop/tests/preload-menu.client.spec.ts
 +++ b/apps/desktop/tests/preload-menu.client.spec.ts
-@@ -147,3 +147,9 @@ it('hides the caption menu when the document enters native fullscreen', () => {
-   const style = document.querySelector('[data-windows-menu]')!.shadowRoot!.querySelector('style')!
-   expect(style.textContent).toContain(':host-context(html[data-fullscreen]) { display: none; }')
+@@ -170,3 +170,9 @@ it('targets only the focused Linux terminal and drops selection requests after f
+   menu = undefined
+   expect(off).toHaveBeenCalledWith(DESKTOP_IPC.terminalSelectAll, listener)
  })
 +
 +it('offsets the caption menubar by env(titlebar-area-x) for left-placed window controls', () => {
-+  menu = installWindowsMenu()
++  menu = installCaptionMenu()
 +  const style = document.querySelector('[data-windows-menu]')!.shadowRoot!.querySelector('style')!
 +  expect(style.textContent).toContain('left: calc(env(titlebar-area-x, 0px) + var(--dsh-windows-menu-start, 48px));')
 +})
-diff --git a/apps/desktop/tests/preload-platform.client.spec.ts b/apps/desktop/tests/preload-platform.client.spec.ts
-index 5b876ab..13170e2 100644
---- a/apps/desktop/tests/preload-platform.client.spec.ts
-+++ b/apps/desktop/tests/preload-platform.client.spec.ts
-@@ -2,6 +2,7 @@
- import { afterEach, expect, it, vi } from 'vitest'
- import { DESKTOP_IPC } from '../src/ipc.ts'
- import { syncWindowFullscreen } from '../src/preload-platform.ts'
-+import { WAYLAND_CSD_ARGUMENT } from '../src/wayland-csd.ts'
- 
- const on = vi.hoisted(() => vi.fn())
- vi.mock('electron', () => ({ ipcRenderer: { on } }))
-@@ -18,8 +19,10 @@ it.each(['linux'] as const)('subscribes no fullscreen channel on %s', (platform)
-   expect(on).not.toHaveBeenCalled()
- })
- 
--it.each(['darwin', 'win32'] as const)('mirrors the sent fullscreen state onto html[data-fullscreen] on %s', (platform) => {
--  vi.spyOn(process, 'platform', 'get').mockReturnValue(platform)
-+it.each(['darwin', 'win32', 'linux-wayland-csd'] as const)('mirrors the sent fullscreen state onto html[data-fullscreen] on %s', (platform) => {
-+  vi.spyOn(process, 'platform', 'get').mockReturnValue(platform === 'linux-wayland-csd' ? 'linux' : platform)
-+  // Fullscreen hides the Wayland client frame's caption overlay as it does on Windows.
-+  if (platform === 'linux-wayland-csd') vi.spyOn(process, 'argv', 'get').mockReturnValue(['electron', WAYLAND_CSD_ARGUMENT])
-   syncWindowFullscreen()
-   expect(on).toHaveBeenCalledExactlyOnceWith(DESKTOP_IPC.windowFullscreen, expect.any(Function))
-   const handler = on.mock.calls[0]?.[1] as (event: unknown, fullscreen: boolean) => void
 diff --git a/apps/desktop/tests/preload-windows.client.spec.ts b/apps/desktop/tests/preload-windows.client.spec.ts
-index 3b5069e..d795c78 100644
+index 9c63882..843dca4 100644
 --- a/apps/desktop/tests/preload-windows.client.spec.ts
 +++ b/apps/desktop/tests/preload-windows.client.spec.ts
-@@ -12,6 +12,7 @@ afterEach(() => {
+@@ -13,6 +13,7 @@ afterEach(() => {
    window.dispatchEvent(new Event('pagehide'))
    document.documentElement.removeAttribute('data-windows-titlebar')
    document.documentElement.style.removeProperty('--dsh-windows-titlebar-height')
@@ -623,32 +591,24 @@ index 3b5069e..d795c78 100644
    document.documentElement.lang = 'en'
    document.body.removeAttribute('data-ds-dark-theme')
    vi.restoreAllMocks()
-@@ -46,6 +47,7 @@ it('installs the caption menubar and reports its appearance on linux', () => {
-   syncWindowsAppearance()
-   expect(document.documentElement.hasAttribute('data-windows-titlebar')).toBe(true)
-   expect(document.documentElement.style.getPropertyValue('--dsh-windows-titlebar-height')).toBe('40px')
+@@ -37,6 +38,7 @@ it('shares the workspace menu on Linux without sending native overlay colors', a
+   installWorkspaceCaption()
+   const labels = (): string[] => Array.from(document.querySelector('[data-windows-menu]')!.shadowRoot!.querySelectorAll('button'), button => button.textContent)
+   expect(labels()).toEqual(['Application', 'Edit'])
 +  expect(document.documentElement.style.getPropertyValue('--dsh-windows-titlebar-x')).toBe('env(titlebar-area-x, 0px)')
-   expect(send).toHaveBeenCalledWith(DESKTOP_IPC.windowsAppearance, 'en', 'rgba(255, 255, 255, 1)', 'rgba(0, 0, 0, 1)')
- })
- 
-@@ -58,6 +60,7 @@ it('leaves the Web layout untouched in linux glass mode', () => {
-     syncWindowsAppearance()
-     expect(document.documentElement.hasAttribute('data-windows-titlebar')).toBe(false)
-     expect(document.documentElement.style.getPropertyValue('--dsh-windows-titlebar-height')).toBe('')
-+    expect(document.documentElement.style.getPropertyValue('--dsh-windows-titlebar-x')).toBe('')
-     expect(send).not.toHaveBeenCalled()
-   } finally {
-     process.argv = argv
-@@ -74,6 +77,7 @@ it('synchronizes live language and palette changes and stops observing a closed
+   expect(linuxControls).not.toHaveBeenCalled()
+   document.documentElement.lang = 'zh-CN'
+   await vi.waitFor(() => { expect(labels()).toEqual(['应用', '编辑']) })
+@@ -78,6 +80,7 @@ it('synchronizes live language and palette changes and stops observing a closed
    expect(document.documentElement.hasAttribute('data-windows-titlebar')).toBe(true)
    window.dispatchEvent(new Event('DOMContentLoaded'))
    expect(document.documentElement.style.getPropertyValue('--dsh-windows-titlebar-height')).toBe('40px')
 +  expect(document.documentElement.style.getPropertyValue('--dsh-windows-titlebar-x')).toBe('env(titlebar-area-x, 0px)')
-   expect(send).toHaveBeenLastCalledWith(DESKTOP_IPC.windowsAppearance, 'en', 'rgba(255, 255, 255, 1)', 'rgba(0, 0, 0, 1)')
-   document.documentElement.lang = 'zh-CN'
-   document.body.setAttribute('data-ds-dark-theme', '')
+   expect(linuxControls).not.toHaveBeenCalled()
+   expect(send).toHaveBeenLastCalledWith(DESKTOP_IPC.windowsAppearance, 'rgba(255, 255, 255, 1)', 'rgba(0, 0, 0, 1)')
+   send.mockClear()
 diff --git a/apps/desktop/tests/update-overlay.spec.ts b/apps/desktop/tests/update-overlay.spec.ts
-index bd59d15..55c7cac 100644
+index 38c37a2..f415793 100644
 --- a/apps/desktop/tests/update-overlay.spec.ts
 +++ b/apps/desktop/tests/update-overlay.spec.ts
 @@ -1,6 +1,7 @@
@@ -659,10 +619,11 @@ index bd59d15..55c7cac 100644
  
  const native = vi.hoisted(() => ({ create: vi.fn<(options: object) => object>() }))
  vi.mock('electron', () => ({ WebContentsView: function (options: object) { return native.create(options) } }))
-@@ -8,9 +9,10 @@ afterEach(() => { vi.restoreAllMocks() })
+@@ -8,10 +9,10 @@ afterEach(() => { vi.restoreAllMocks() })
  function fixture() {
    let destroyed = false
    const parent = Object.assign(new EventEmitter(), {
+-    isFullScreen: vi.fn(() => false),
 -    getContentBounds: () => ({ x: 50, y: 40, width: 900, height: 650 }), isDestroyed: () => destroyed,
 +    getContentBounds: vi.fn(() => ({ x: 50, y: 40, width: 900, height: 650 })), isDestroyed: () => destroyed,
      isFocused: vi.fn(() => false), focus: vi.fn(), show: vi.fn(),
@@ -672,7 +633,7 @@ index bd59d15..55c7cac 100644
      webContents: Object.assign(new EventEmitter(), { focus: vi.fn() }),
      destroy() { destroyed = true; parent.emit('closed') },
    })
-@@ -22,7 +24,7 @@ function fixture() {
+@@ -23,7 +24,7 @@ function fixture() {
        close: vi.fn(() => { if (!closed) { closed = true; webContents.emit('destroyed') } }),
      })
      return { get webContents() { if (closed) throw new Error('Destroyed native view'); return webContents },
@@ -681,13 +642,16 @@ index bd59d15..55c7cac 100644
    }
    native.create.mockImplementation(() => { const next = view(); views.push(next); return next })
    const overlays = new DesktopUpdateOverlays()
-@@ -47,10 +49,60 @@ it.each(['darwin', 'win32'] as const)('fits inside the owner with native caption
-   const f = fixture(); const overlay = f.create(); const top = platform === 'win32' ? 40 : 0
+@@ -48,6 +49,7 @@ it.each(['darwin', 'win32', 'linux'] as const)('fits inside the owner with capti
+   const f = fixture(); const overlay = f.create(); const top = platform === 'darwin' ? 0 : 40
    expect(f.views[0]!.setBounds).toHaveBeenCalledWith({ x: 0, y: top, width: 900, height: 650 - top })
    f.parent.emit('resize'); expect(f.views[0]!.setBounds).toHaveBeenCalledTimes(2)
 +  expect(f.views[0]!.setBorderRadius).not.toHaveBeenCalled()
    overlay.destroy()
    expect(f.parent.listenerCount('resize')).toBe(0)
+ })
+@@ -67,6 +69,55 @@ it('covers the hidden Linux caption in fullscreen and releases it on restore', (
+   expect(f.parent.listenerCount('leave-full-screen')).toBe(0)
  })
  
 +it('does not round a Linux overlay outside the Wayland client frame', () => {
@@ -867,7 +831,7 @@ index 0000000..a699c41
 +  })
 +})
 diff --git a/apps/desktop/tests/welcome-window.spec.ts b/apps/desktop/tests/welcome-window.spec.ts
-index 2100de7..724ab3f 100644
+index f1844b4..3005eb4 100644
 --- a/apps/desktop/tests/welcome-window.spec.ts
 +++ b/apps/desktop/tests/welcome-window.spec.ts
 @@ -52,7 +52,7 @@ const operations = {
@@ -879,9 +843,9 @@ index 2100de7..724ab3f 100644
      expect(options).toMatchObject({
        width: 600, height: 700, useContentSize: true, center: true, show: false,
        resizable: false, maximizable: false, fullscreenable: false,
-@@ -71,11 +71,22 @@ describe('desktop welcome window', () => {
-       expect(options.titleBarOverlay).toMatchObject({ height: 42 })
+@@ -72,11 +72,22 @@ describe('desktop welcome window', () => {
      } else {
+       expect(options).not.toHaveProperty('frame')
        expect(options.backgroundColor).toBe('#FFFFFF')
 +      expect(options.titleBarStyle).toBeUndefined()
        expect(options.vibrancy).toBeUndefined()
@@ -943,7 +907,7 @@ index 3a290c1..72cb64e 100644
 +  })
  })
 diff --git a/tsconfig.client.json b/tsconfig.client.json
-index 97a7122..7003f24 100644
+index 0d1bc6a..7fb4f37 100644
 --- a/tsconfig.client.json
 +++ b/tsconfig.client.json
 @@ -21,6 +21,7 @@

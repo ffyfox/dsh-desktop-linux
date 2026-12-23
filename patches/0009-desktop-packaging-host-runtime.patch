@@ -39,10 +39,10 @@ index 8d51830..cf734ff 100644
  }
  
 diff --git a/apps/desktop/scripts/sign-primary-runtime.ts b/apps/desktop/scripts/sign-primary-runtime.ts
-index a15e378..4dde1a7 100644
+index 8872ea5..a53fce5 100644
 --- a/apps/desktop/scripts/sign-primary-runtime.ts
 +++ b/apps/desktop/scripts/sign-primary-runtime.ts
-@@ -76,7 +76,8 @@ async function main(): Promise<void> {
+@@ -78,7 +78,8 @@ async function main(): Promise<void> {
          if (process.argv.includes('--dsh')) {
            const version = JSON.parse(await readFile(join(paths.dsh, 'package.json'), 'utf8')).version as string
            await signWindowsDesktopRuntime(paths.dsh, version, { ...options,
@@ -53,7 +53,7 @@ index a15e378..4dde1a7 100644
          } else {
            await signWindowsPrimaryRuntime(join(paths.runtime, 'primary-runtime'), { ...options, smoke: smokePrimaryRuntime })
 diff --git a/apps/desktop/scripts/smoke-packaged-runtime.ts b/apps/desktop/scripts/smoke-packaged-runtime.ts
-index 53c7a27..ea53abc 100644
+index 2070a07..ea53abc 100644
 --- a/apps/desktop/scripts/smoke-packaged-runtime.ts
 +++ b/apps/desktop/scripts/smoke-packaged-runtime.ts
 @@ -2,6 +2,7 @@
@@ -68,7 +68,7 @@ index 53c7a27..ea53abc 100644
  const paths = resolveDesktopTargetBuildPaths()
  const { values } = parseArgs({ options: { unsigned: { type: 'boolean', default: false }, 'skip-notarization': { type: 'boolean', default: false } }, allowPositionals: false })
  const target = resolveDesktopBuildTarget()
--const windows = target === 'win-x64'
+-const windows = target.startsWith('win-')
 +const packaged = resolveDesktopPackageTarget(target)
 +const windows = packaged.platform === 'win32'
 +const linux = packaged.platform === 'linux'
@@ -87,7 +87,7 @@ index 53c7a27..ea53abc 100644
 +await smokePreparedRuntime(join(appRoot, 'dsh'),
 +  desktopNodeRuntime(packaged.platform, executable, join(resourcesRuntime, 'primary-runtime')), resourcesRuntime, descriptor)
 diff --git a/apps/desktop/scripts/smoke-prepared-runtime.ts b/apps/desktop/scripts/smoke-prepared-runtime.ts
-index a67bc28..0fbc810 100644
+index 576bddd..d954f54 100644
 --- a/apps/desktop/scripts/smoke-prepared-runtime.ts
 +++ b/apps/desktop/scripts/smoke-prepared-runtime.ts
 @@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
@@ -107,7 +107,7 @@ index a67bc28..0fbc810 100644
 + * @param runtime Node runtime that will host the payload.
   * @param resourcesRuntime External runtime directory beside the archive.
   * @param descriptor Runtime descriptor already verified against the selected target, which may differ from the build host.
-  * @returns Resolves after archive integrity, payload checks, Host startup, Office conversion and teardown.
+  * @returns Resolves after archive verification and runtime checks. Windows cross-builds defer execution to the target host.
   */
  export async function smokePreparedRuntime(
 -  root: string, node: string, resourcesRuntime: string, descriptor: DesktopRuntimeDescriptor,
@@ -115,10 +115,10 @@ index a67bc28..0fbc810 100644
  ): Promise<void> {
    const cache = await mkdtemp(join(tmpdir(), 'desktop-native-smoke-'))
    const environment = { ...scrubWindowsSigningEnvironment(process.env), NODE_OPTIONS: '',
-@@ -28,10 +28,10 @@ export async function smokePreparedRuntime(
-   try {
-     const archive = runtimeArchivePath(root)
-     if (archive !== undefined) await verifyRuntimeArchive(archive, descriptor)
+@@ -32,10 +32,10 @@ export async function smokePreparedRuntime(
+       console.log('desktop runtime: Windows execution deferred to the ' + descriptor.arch + ' host')
+       return
+     }
 -    const { stdout } = await promisify(execFile)(node, [
 +    const { stdout } = await promisify(execFile)(runtime.executable, [
        '--expose-internals', resolve(import.meta.dirname, '../tests/fixtures/runtime-payload-smoke.mjs'), root, resourcesRuntime,
@@ -128,7 +128,7 @@ index a67bc28..0fbc810 100644
        if (error instanceof Error) {
          if ('stdout' in error && typeof error.stdout === 'string') process.stdout.write(error.stdout)
          if ('stderr' in error && typeof error.stderr === 'string') process.stderr.write(error.stderr)
-@@ -42,7 +42,7 @@ export async function smokePreparedRuntime(
+@@ -46,7 +46,7 @@ export async function smokePreparedRuntime(
        throw error
      })
      process.stdout.write(stdout)
@@ -235,10 +235,10 @@ index a8d9df1..ea8b6a0 100644
  assert.equal(process.arch, descriptor.arch)
  const resourcesRuntime = process.argv[3] ?? join(dirname(root), 'runtime')
 diff --git a/apps/desktop/tests/prepared-runtime-smoke.spec.ts b/apps/desktop/tests/prepared-runtime-smoke.spec.ts
-index c4c840c..0b21dc3 100644
+index f0d91a3..04af882 100644
 --- a/apps/desktop/tests/prepared-runtime-smoke.spec.ts
 +++ b/apps/desktop/tests/prepared-runtime-smoke.spec.ts
-@@ -37,7 +37,8 @@ it('retains payload progress and termination details when the child fails', asyn
+@@ -38,7 +38,8 @@ it('retains payload progress and termination details when the child fails', asyn
    payload.mockRejectedValueOnce(failure)
    const stdout = vi.spyOn(process.stdout, 'write').mockReturnValue(true)
    const stderr = vi.spyOn(process.stderr, 'write').mockReturnValue(true)
@@ -248,7 +248,16 @@ index c4c840c..0b21dc3 100644
    expect(stdout).toHaveBeenCalledWith('payload output\n')
    expect(stderr).toHaveBeenCalledWith('runtime payload: pty\n')
    expect(stderr).toHaveBeenCalledWith('runtime payload: killed=true, signal=SIGTERM\n')
-@@ -54,10 +55,10 @@ it('smokes an x64 target verified on an arm64 build host without revalidating ag
+@@ -50,7 +51,7 @@ it('skips running Windows ARM64 binaries on an x64 build host', async () => {
+   roots.push(root)
+   const descriptor = { ...runtimeFixture(root), platform: 'win32' as const, arch: 'arm64' }
+   vi.stubGlobal('process', Object.create(process, { platform: { value: 'win32' }, arch: { value: 'x64' } }))
+-  await smokePreparedRuntime(root, join(root, 'electron.exe'), root, descriptor)
++  await smokePreparedRuntime(root, { executable: join(root, 'electron.exe'), electron: true }, root, descriptor)
+   expect(payload).not.toHaveBeenCalled()
+   expect(smokeDesktopRuntime).not.toHaveBeenCalled()
+ })
+@@ -65,10 +66,10 @@ it('smokes an x64 target verified on an arm64 build host without revalidating ag
    await expect(verifyDesktopRuntime(root, fixture.release.version, { ...target, arch: process.arch }))
      .rejects.toThrow(/incompatible/u)
    const descriptor = await verifyDesktopRuntime(root, fixture.release.version, target)

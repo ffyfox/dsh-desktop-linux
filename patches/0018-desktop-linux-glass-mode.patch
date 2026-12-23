@@ -149,19 +149,19 @@ index 0000000..97512e7
 +  return tint > 100 ? null : tint
 +}
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index 36f2c6d..1e0938e 100644
+index cdefdc4..269b317 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
-@@ -38,6 +38,8 @@ import { installMicrophonePermissions } from './microphone-permissions.ts'
+@@ -39,6 +39,8 @@ import { installMicrophonePermissions } from './microphone-permissions.ts'
  import { DesktopBackendController } from './backend-controller.ts'
  import { DESKTOP_IPC, SCHEME, assertDesktopSender, type DesktopUpdateState } from './ipc.ts'
  import { readDeviceInfo } from './device-info.ts'
 +import { GLASS_ARGUMENT, desktopGlass, glassTint } from './glass-mode.ts'
 +import { glassDocument } from './glass-document.ts'
- import { desktopUpdateReadyConfirmation, formatDesktopMessage, resolveDesktopLocale, resolveDesktopStartupLocale } from './locale.ts'
+ import { desktopUpdateReadyConfirmation, desktopUpdateWarning, formatDesktopMessage, resolveDesktopLocale, resolveDesktopStartupLocale } from './locale.ts'
  import type { DesktopMessages } from './locale.ts'
  import { claimDesktopSingleInstance } from './single-instance.ts'
-@@ -270,12 +272,19 @@ function platformLoginUrl(authorizeUrl: string): string {
+@@ -296,12 +298,19 @@ function platformLoginUrl(authorizeUrl: string): string {
  }
  
  function createWindow(preload: string, show = false, primary = false): BrowserWindow {
@@ -181,7 +181,7 @@ index 36f2c6d..1e0938e 100644
      ...(process.platform === 'win32' && primary ? {
        backgroundColor: chromeFallbackFill(),
        titleBarStyle: 'hidden' as const,
-@@ -304,11 +313,16 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
+@@ -330,11 +339,16 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
        webSecurity: true,
        webviewTag: primary,
        devTools: true,
@@ -200,7 +200,7 @@ index 36f2c6d..1e0938e 100644
    window.webContents.setWindowOpenHandler(({ url }) => {
      if (['http:', 'https:'].includes(new URL(url).protocol)) void shell.openExternal(url)
      return { action: 'deny' }
-@@ -860,7 +874,10 @@ async function main(): Promise<void> {
+@@ -899,7 +913,10 @@ async function main(): Promise<void> {
      if (url.hostname === 'app') {
        if (url.pathname === '/' || url.pathname === '/index.html' || url.pathname.startsWith('/assets/')
          || ['/favicon.svg', '/manifest.webmanifest'].includes(url.pathname)) {
@@ -212,25 +212,32 @@ index 36f2c6d..1e0938e 100644
        }
        if (backend.host === undefined || hostUrl === undefined || hostCookie === undefined) {
          return Promise.resolve(new Response(null, { status: 503 }))
-diff --git a/apps/desktop/src/preload-windows.ts b/apps/desktop/src/preload-windows.ts
-index f17cbdb..aa938fc 100644
---- a/apps/desktop/src/preload-windows.ts
-+++ b/apps/desktop/src/preload-windows.ts
-@@ -1,4 +1,5 @@
- import { WINDOWS_TITLEBAR_HEIGHT } from './windows-layout.ts'
+@@ -1410,7 +1427,7 @@ async function main(): Promise<void> {
+     const items = (): MenuItemConstructorOptions[] => {
+       if (process.platform === 'win32') return windowsDevToolsShortcuts
+       // The hidden Quit menu item registers Ctrl+Q for the custom Linux caption.
+-      if (process.platform === 'linux') return [...windowsDevToolsShortcuts, { ...quitMenuItem(), visible: false }]
++      if (process.platform === 'linux' && !desktopGlass()) return [...windowsDevToolsShortcuts, { ...quitMenuItem(), visible: false }]
+       return [{
+         label: darwin ? app.name : currentDesktopLocale().messages.application,
+         submenu: [...applicationItems(), devToolsF12Shortcut],
+diff --git a/apps/desktop/src/preload-caption.ts b/apps/desktop/src/preload-caption.ts
+index 13b1d8a..e4c142f 100644
+--- a/apps/desktop/src/preload-caption.ts
++++ b/apps/desktop/src/preload-caption.ts
+@@ -1,3 +1,4 @@
 +import { GLASS_ARGUMENT } from './glass-mode.ts'
- /** Synchronizes Windows context menus and caption colors with the application document. */
- import { ipcRenderer } from 'electron'
- import { DESKTOP_IPC } from './ipc.ts'
-@@ -6,6 +7,8 @@ import { installWindowsMenu } from './preload-menu.ts'
- 
- /** Install the caption titlebar marker and observe application language and palette changes. */
- export function syncWindowsAppearance(): void {
-+  // Glass mode keeps the Web layout: no in-page caption, and the native menu bar auto-hides.
-+  if (process.argv.includes(GLASS_ARGUMENT)) return
-   // Linux hides the native menu bar and draws the caption menubar inside the page, so it needs
-   // the same marker and appearance reporting as Windows.
+ import { WINDOWS_TITLEBAR_HEIGHT } from './windows-layout.ts'
+ /** Workspace caption layout and menus for Windows and Linux. */
+ import { syncWindowsAppearance } from './preload-windows.ts'
+@@ -6,6 +7,7 @@ import { installCaptionMenu } from './preload-menu.ts'
+ /** Share the workspace menu and caption geometry while keeping native overlay colors on Windows. */
+ export function installWorkspaceCaption(): void {
    if (process.platform !== 'win32' && process.platform !== 'linux') return
++  if (process.platform === 'linux' && process.argv.includes(GLASS_ARGUMENT)) return
+   const mark = (): void => {
+     const root = document.documentElement
+     root.dataset.windowsTitlebar = ''
 diff --git a/apps/desktop/src/web-document.ts b/apps/desktop/src/web-document.ts
 index 41bd08a..b88a9fe 100644
 --- a/apps/desktop/src/web-document.ts
@@ -361,7 +368,7 @@ index 0000000..cd8d2df
 +  })
 +})
 diff --git a/apps/desktop/tests/main-startup.spec.ts b/apps/desktop/tests/main-startup.spec.ts
-index bc2fafd..2b36550 100644
+index fc1cc9b..e8b36cb 100644
 --- a/apps/desktop/tests/main-startup.spec.ts
 +++ b/apps/desktop/tests/main-startup.spec.ts
 @@ -3,6 +3,8 @@ import type { DesktopHostProcessOptions } from '../src/host-process.ts'
@@ -373,7 +380,7 @@ index bc2fafd..2b36550 100644
  import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
  import type { IpcMainInvokeEvent } from 'electron'
  import { join } from 'node:path'
-@@ -146,7 +148,8 @@ const harness = await vi.hoisted(async () => {
+@@ -151,7 +153,8 @@ const harness = await vi.hoisted(async () => {
      }
      static getAllWindows() { return windows.filter(window => !window.destroyed) }
      setMenu() {}
@@ -383,7 +390,7 @@ index bc2fafd..2b36550 100644
      getContentBounds() { return { x: 0, y: 0, width: 900, height: 650 } }
      setBounds() {}
      setTitle = vi.fn()
-@@ -1333,6 +1336,76 @@ describe('desktop main startup', () => {
+@@ -1351,6 +1354,76 @@ describe('desktop main startup', () => {
      expect(harness.nativeTheme.themeSource).toBe('dark')
    })
  
@@ -461,28 +468,27 @@ index bc2fafd..2b36550 100644
      const { serveWebDocument } = await import('../src/web-document.ts')
      vi.mocked(serveWebDocument).mockResolvedValue(new Response('shell document'))
 diff --git a/apps/desktop/tests/preload-windows.client.spec.ts b/apps/desktop/tests/preload-windows.client.spec.ts
-index 735b77f..3b5069e 100644
+index 3378f02..9c63882 100644
 --- a/apps/desktop/tests/preload-windows.client.spec.ts
 +++ b/apps/desktop/tests/preload-windows.client.spec.ts
-@@ -1,6 +1,7 @@
- // @vitest-environment jsdom
+@@ -2,6 +2,7 @@
  import { afterEach, expect, it, vi } from 'vitest'
  import { DESKTOP_IPC } from '../src/ipc.ts'
+ import { installWorkspaceCaption } from '../src/preload-caption.ts'
 +import { GLASS_ARGUMENT } from '../src/glass-mode.ts'
- import { syncWindowsAppearance } from '../src/preload-windows.ts'
  
  const send = vi.hoisted(() => vi.fn())
-@@ -48,6 +49,21 @@ it('installs the caption menubar and reports its appearance on linux', () => {
-   expect(send).toHaveBeenCalledWith(DESKTOP_IPC.windowsAppearance, 'en', 'rgba(255, 255, 255, 1)', 'rgba(0, 0, 0, 1)')
+ vi.mock('electron', () => ({ ipcRenderer: { send, on: vi.fn(), off: vi.fn() } }))
+@@ -44,6 +45,20 @@ it('shares the workspace menu on Linux without sending native overlay colors', a
+   expect(document.querySelector('[data-windows-menu]')).toBeNull()
  })
  
 +it('leaves the Web layout untouched in linux glass mode', () => {
 +  vi.spyOn(process, 'platform', 'get').mockReturnValue('linux')
-+  stubCaptionRendering()
 +  const argv = process.argv
 +  process.argv = [...argv, GLASS_ARGUMENT]
 +  try {
-+    syncWindowsAppearance()
++    installWorkspaceCaption()
 +    expect(document.documentElement.hasAttribute('data-windows-titlebar')).toBe(false)
 +    expect(document.documentElement.style.getPropertyValue('--dsh-windows-titlebar-height')).toBe('')
 +    expect(send).not.toHaveBeenCalled()
@@ -521,7 +527,7 @@ index b882b3c..9c3b89e 100644
    const body = new ReadableStream({ start(controller) { controller.enqueue(new TextEncoder().encode('stream')); controller.close() } })
    const fetch = vi.fn().mockResolvedValue(new Response(body, { headers: { 'content-encoding': 'gzip', 'set-cookie': 'private' } }))
 diff --git a/packages/client/ui-layout/src/client/AppFrame.module.css b/packages/client/ui-layout/src/client/AppFrame.module.css
-index 31d5591..6be9ead 100644
+index b1babc5..ba8b479 100644
 --- a/packages/client/ui-layout/src/client/AppFrame.module.css
 +++ b/packages/client/ui-layout/src/client/AppFrame.module.css
 @@ -217,6 +217,30 @@
@@ -556,10 +562,10 @@ index 31d5591..6be9ead 100644
     over its own box (ui-web base.css holds the one rule; the ui-theme app-region
     gate lists the rows). The ordering rule that replaces the old "band first"
 diff --git a/packages/client/ui-layout/src/client/AppFrame.tsx b/packages/client/ui-layout/src/client/AppFrame.tsx
-index 1886bcc..df7812f 100644
+index cff7b12..8a74f43 100644
 --- a/packages/client/ui-layout/src/client/AppFrame.tsx
 +++ b/packages/client/ui-layout/src/client/AppFrame.tsx
-@@ -203,10 +203,15 @@ export function AppFrame({
+@@ -192,10 +192,15 @@ export function AppFrame({
      ? 0
      : layoutInfo.sidebar === 0 ? SIDEBAR_DEFAULT : layoutInfo.sidebar
    const rightbarPreference = layoutInfo.rightbar ?? viewport * RIGHTBAR_DEFAULT_RATIO
@@ -578,7 +584,7 @@ index 1886bcc..df7812f 100644
    // Opening on a narrow frame collapses the left sidebar. Eligibility must
    // include that space before the occupant's first shown report arrives.
    const normal = computeColumns(
-@@ -304,9 +309,11 @@ export function AppFrame({
+@@ -287,9 +292,11 @@ export function AppFrame({
    const overlays = useMemo(() => renderSlot('shell.overlay', {}), [renderSlot])
    // The leading seat serves drawers and fully hidden macOS sidebars.
    // Windows native captions keep their controls in the caption row instead.
@@ -592,7 +598,7 @@ index 1886bcc..df7812f 100644
    return (
      <div
 diff --git a/packages/client/ui-layout/tests/app-frame.client.spec.tsx b/packages/client/ui-layout/tests/app-frame.client.spec.tsx
-index be1d1db..a14ae5d 100644
+index 6133faf..77b609c 100644
 --- a/packages/client/ui-layout/tests/app-frame.client.spec.tsx
 +++ b/packages/client/ui-layout/tests/app-frame.client.spec.tsx
 @@ -298,6 +298,32 @@ describe('AppFrame', () => {
@@ -629,10 +635,10 @@ index be1d1db..a14ae5d 100644
      selectedSessionTitle = 'Session title'
      const { instance, frame, slotCalls, getByTestId } = mountFrame()
 diff --git a/packages/client/ui-plugin-manager/src/client/PluginManagerPage.module.css b/packages/client/ui-plugin-manager/src/client/PluginManagerPage.module.css
-index 931e878..048a6e4 100644
+index 1261004..431c54e 100644
 --- a/packages/client/ui-plugin-manager/src/client/PluginManagerPage.module.css
 +++ b/packages/client/ui-plugin-manager/src/client/PluginManagerPage.module.css
-@@ -174,8 +174,10 @@
+@@ -280,8 +280,10 @@
  /* macOS hiddenInset titlebar: the frame's top clearance keeps the head below
     the window's top strip in both sidebar states so it never jumps, and the head
     owns the window drag over its own box — clearance included — so this page's
@@ -646,7 +652,7 @@ index 931e878..048a6e4 100644
  }
  
 diff --git a/packages/client/ui-schedule/src/client/TaskManagerPage.module.css b/packages/client/ui-schedule/src/client/TaskManagerPage.module.css
-index 1502ddc..ff6e776 100644
+index ce860c8..7ca8192 100644
 --- a/packages/client/ui-schedule/src/client/TaskManagerPage.module.css
 +++ b/packages/client/ui-schedule/src/client/TaskManagerPage.module.css
 @@ -67,8 +67,10 @@
@@ -679,10 +685,10 @@ index 77c69c5..01ff387 100644
     tucks 12px back under it, still clear of the toggle (28px control centered
     in the strip ends at y 40). */
 diff --git a/packages/client/ui-sidebar/src/client/SidebarRoot.tsx b/packages/client/ui-sidebar/src/client/SidebarRoot.tsx
-index d1a99e1..25a2e09 100644
+index 9d1e143..295facd 100644
 --- a/packages/client/ui-sidebar/src/client/SidebarRoot.tsx
 +++ b/packages/client/ui-sidebar/src/client/SidebarRoot.tsx
-@@ -257,6 +257,13 @@ export function SidebarRoot({
+@@ -243,6 +243,13 @@ export function SidebarRoot({
    }
  
    const darwinDesktop = isDarwinDesktop()
@@ -696,21 +702,21 @@ index d1a99e1..25a2e09 100644
    // Rail resting state is the whale mark; hovering swaps in the panel icon
    // (the expand affordance, figma sidebar-hover flow). Expanded it is a plain
    // panel icon.
-@@ -303,8 +310,11 @@ export function SidebarRoot({
+@@ -289,8 +296,11 @@ export function SidebarRoot({
        onPointerLeave={() => { setPointerInside(false) }}
      >
        {/* macOS hiddenInset titlebar: the strip shares the row with the
 -          traffic lights and keeps the toggle at the sidebar's top-right. */}
--      {darwinDesktop && <div className={css.topStrip} data-window-drag>{toggle}</div>}
+-      {darwinDesktop && <div className={css.topStrip} data-window-drag={!collapsed || drawer || undefined}>{toggle}</div>}
 +          traffic lights and keeps the toggle at the sidebar's top-right.
 +          Linux glass mode has no traffic lights to reserve and keeps that
 +          anchor; only the collapsed column's seat takes the window's left
 +          edge. */}
-+      {stripDesktop && <div className={css.topStrip} data-window-drag>{toggle}</div>}
++      {stripDesktop && <div className={css.topStrip} data-window-drag={!collapsed || drawer || undefined}>{toggle}</div>}
        <div className={css.logoRow} data-window-drag>
          {/* Expanded, the brand doubles as a New Session shortcut while the
              access snapshot allows `session/create` — except on
-@@ -353,7 +363,7 @@ export function SidebarRoot({
+@@ -339,7 +349,7 @@ export function SidebarRoot({
                </button>
              )
          })()}
@@ -720,11 +726,11 @@ index d1a99e1..25a2e09 100644
  
        {/* The label fades before the hover/focus shortcut, including on translucent backgrounds. */}
 diff --git a/packages/client/ui-sidebar/tests/sidebar-root.client.spec.tsx b/packages/client/ui-sidebar/tests/sidebar-root.client.spec.tsx
-index 96430de..1a6ee48 100644
+index feeb45f..bb7e2bb 100644
 --- a/packages/client/ui-sidebar/tests/sidebar-root.client.spec.tsx
 +++ b/packages/client/ui-sidebar/tests/sidebar-root.client.spec.tsx
-@@ -498,6 +498,17 @@ it('keeps the macOS sidebar toggle in its top strip', () => {
-   expect(shell.trackEntryClick).toHaveBeenCalledExactlyOnceWith({ menu_name: 'new_session', position: 'sidebar' })
+@@ -502,6 +502,17 @@ it('keeps the macOS sidebar toggle in its top strip', () => {
+   expect(document.querySelector('[class*="topStrip"]')?.hasAttribute('data-window-drag')).toBe(false)
  })
  
 +it('keeps the Linux glass toggle in its top strip and the brand as a button', () => {

@@ -16,10 +16,10 @@
 # pnpm 9 会报 ERR_PNPM_LOCKFILE_CONFIG_MISMATCH。
 
 pkgname=dsh-desktop-linux
-pkgver=0.3.0rc5
+pkgver=0.4.0alpha1
 pkgrel=1
-_tag='dsh-v0.3.0-rc.5'
-_commit='42235f1263a2e7bd2e07617d27f498dcbb77a261'
+_tag='dsh-v0.4.0-alpha.1'
+_commit='e018ed8b99eca2bef24dcd5299146e4e9ab002c4'
 # GitHub 源码包的顶层目录名 = <repo>-<tag>，tag 自带的 "v" 不剥（实测 dsh-v0.2.1-alpha.2）
 _srcdirname="deepseek-harness-$_tag"
 _pnpm_version='11.28.5'
@@ -107,24 +107,24 @@ source=("$pkgname-$pkgver.tar.gz::https://github.com/deepseek-ai/deepseek-harnes
         # 补丁系列是文本 diff，装不下托盘 PNG —— GNU patch（makepkg 与 PKGBUILD 都用它）
         # 不支持 git 的二进制补丁。所以这张图作为普通本地 source 平铺过来，由 prepare() 放进源码树。
         'tray-linux.png')
-sha256sums=('e06766beb53aaeaaf2a699cc100d2f3c30036c0c3cb04d0aad1e3647e4bbb5e5'
-            'd9d4081efdcb226febdc9ce96a40deac092496b0801e9eb0b96617967f51f73f'
-            '9c18859771f8f6b71b7f513c2ec43dc458f38927daafb3ee97c9364734184db9'
-            'a376d7e818713eeda2523c4390da9a939d2bba49258a2a0ccf6ea0560ab003e7'
-            'c328d62379f6a6ae06cd7779474f9d70b9e62625c26f0d511e3eb423ad39c567'
-            'fb16790fd9d05cb6a61657309ea365e9c00778c0168cd571b79675355a46bf30'
-            '726f52d9bb074bd91c032d8fb3407eae7c1d18f2da7f7b6c688444ac98bfa263'
-            'bb82d07a8a06b3ef83d7f65cd6301ffa0ad2088859416753ee31380e5aa15df1'
-            'bb06bb49e50c64e414d97ff1b0ad58d43797df9582867eed2d6c1b7ca23f7a05'
-            '011a3038f119e427f371b020d3739595baae535ca132376f22e6a23a5d5e62c6'
+sha256sums=('54f88676a275fcf847f66d04784f1e52c0f1bc71323c5a00c09ba0d55fc821f9'
+            'cd64cc309604a43ea8e6738eff7edf020e2ab6733b19d3853a1bfcf61cf31f6e'
+            '0d7d0b9bd030cd40c2e51654ceb14848bbbcc56ca4b79bd61b9d0829c45c052a'
+            'd2762df6bfcfcee0d1f620e1bf8e36542e2824806941337c6ef6c875f710b574'
+            '9d6f4b0c701d68ff350cbe97ae7ca1b9c723338417ac813ec90b0fb014c95968'
+            '898571ff1464f68c7ba63cbb000e1eb30bd255e21c0c75dcdc51fa5e76220c4f'
+            '45b62f1efb1331510948f425242a000be33779fc2ece7d15563d79481d00d596'
+            '3f4ac89bd73483db043906d8b8ef714388c00db7bf57ff595ec39378d5018fa0'
+            'c0ebcff445713bd091bd0d60cf1cb727958c8e1f5fc09325aec48683a3f5c0f4'
+            '8331ff3252a8a41f0785a9d2a88b14a64d20c63b44c9c9d7fbbaaf5157159976'
             'a3ff4a524a4ebe28551797bd36dab7b7139516e668462f054e616e8a521e3e8f'
             '344ea3db1a2b8c36041dc4d732945524fe7b9953bed272985a00971e9ebb63c6'
-            '4a4db1e084bd9a963e7cc07cec55243d6d179deb364257e3ec20c47a2c3809b4'
-            '0787aa0ff2558e5cf2aa6b7ec7ef1660a4593eddd8c7d8cda815d4387cfb66ea'
-            '452b3a1a17cde01a997b34ea52b8392f40b5ea2c92fa4df434d3d1db2c2eb7a3'
-            '06182d52a43b354e49df5fb6b49622b86373154ad6223d6a9b599c1ab244b7ac'
-            '9b0325616ffd039b1b036ea5fb062c40c946df82a24994d2753e9481ddaf8e93'
-            'ff780330913fdfb858e508bae328986868797cfff50c1707a47b603dee8a9cc5'
+            '1eb2d91810338e344b61c7f10d4ff00222a3c2f67793bd7da924ef4cc423616c'
+            '198c86b68beac9fc5820720a8139b6888051f107283cbbf2746e3824bd9a3ac5'
+            'd8fbc38fab08edb10f97fe5ea98562013036f6493c5a7e18eaa608428042b388'
+            '38409e54500a4bb327af6b0743bdeaf61ab74d8bacb522aee8c5ab72bc5b3d11'
+            'ce8597803e7b599fd44f0c98429a9b467472273600b8f8c0968422bee7d9a804'
+            'a59627ea5a3ecec9305f862c9fcaca6d6a10c998b9f1b9e77d0f944e7ffa155e'
             'd1153ab7bb1c61ca7f6568b4525f6c3f3c7bf9a9e29af1697f3c02da7dee5322')
 
 # 这两段函数也供 scripts/select-pnpm.sh 调用，摊平后的 PKGBUILD 仍可独立构建。

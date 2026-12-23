@@ -167,7 +167,6 @@ cd pkgbuild && makepkg -si
 - **GNOME 默认看不到托盘，需安装并启用扩展。** 需安装 `gnome-shell-extension-appindicator`（Ubuntu 默认已装；Debian / Fedora 需手动安装），**注销重登**后启用 `ubuntu-appindicators@ubuntu.com`。未启用托盘时，关窗后只能靠二次启动把窗口找回。
 - **AppImage 要系统提供 FUSE 2（`libfuse.so.2`）。** 主流发行版现在默认只装 FUSE 3，直接运行会报 `dlopen(): error loading libfuse.so.2`。装对应包即可：Fedora `sudo dnf install fuse-libs`、Debian 13 与 Ubuntu 24.04+ `sudo apt install libfuse2t64`（Ubuntu 22.04 为 `libfuse2`）；或用 `APPIMAGE_EXTRACT_AND_RUN=1 ./deepseek-harness-*.AppImage` 绕过。
 - **没有自动更新。** 上游更新通道仅面向 Windows 与 macOS，Linux 版不嵌入更新策略、不会自动更新。
-- **AppImage 不提供「管理 dsh 命令…」入口。** AppImage 每次运行挂载在临时目录，无法持久化命令链接；如需终端命令，请使用 deb / rpm / Arch 包，或自行安装官方 CLI。
 - **不签名。** 产物是 unsigned 构建；Release 附带 `SHA256SUMS` 与 GitHub 构建溯源校验。
 
 ## 许可

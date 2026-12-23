@@ -1,8 +1,8 @@
 diff --git a/apps/cli/tests/desktop-host.e2e.ts b/apps/cli/tests/desktop-host.e2e.ts
-index 7ea30e1..57f8a38 100644
+index ae89e8c..6a7e9dc 100644
 --- a/apps/cli/tests/desktop-host.e2e.ts
 +++ b/apps/cli/tests/desktop-host.e2e.ts
-@@ -98,7 +98,10 @@ it.each([
+@@ -110,7 +110,10 @@ it.each([
      if (phase === 'startup') {
        expect(boot?.packageManager.command).toBe(process.execPath)
        expect(boot?.packageManager.args).toEqual(['--expose-internals', pnpm])
@@ -70,10 +70,10 @@ index 10757b7..79a318f 100644
 +  await runDesktopCli(supportDir)
  }
 diff --git a/apps/desktop-host/src/index.ts b/apps/desktop-host/src/index.ts
-index 5e6fea2..f1d1d1b 100644
+index e38d10c..ba62a9a 100644
 --- a/apps/desktop-host/src/index.ts
 +++ b/apps/desktop-host/src/index.ts
-@@ -65,7 +65,12 @@ async function main(): Promise<void> {
+@@ -66,7 +66,12 @@ async function main(): Promise<void> {
          command: process.execPath,
          args: ['--expose-internals', pnpm],
          env: {
@@ -108,7 +108,7 @@ index ad24172..f0b8d89 100755
 +fi
  exec "$DSH_DESKTOP_NODE_EXECUTABLE" --expose-internals "$@"
 diff --git a/apps/desktop/src/host-process.ts b/apps/desktop/src/host-process.ts
-index 3eac240..807ec4b 100644
+index 784c255..f22f43d 100644
 --- a/apps/desktop/src/host-process.ts
 +++ b/apps/desktop/src/host-process.ts
 @@ -1,11 +1,11 @@
@@ -123,9 +123,9 @@ index 3eac240..807ec4b 100644
 -import { desktopNodeEnvironment } from './node-environment.ts'
 +import { desktopNodeEnvironment, type DesktopNodeRuntime } from './node-environment.ts'
  import { parsePluginOperationRecord, type PluginOperationRecord, type PluginOperationRunId } from '@deepseek-ai/dsh-plugin-manager/diagnostic'
+ import { invalidCredentialsDocument, parseCredentialsDocumentFailure } from '@deepseek-ai/dsh-credentials-local/document-recovery'
  
- /** The parts of a spawned Host process a {@link DesktopHostChannel} uses; a `ChildProcess` satisfies it. */
-@@ -235,13 +235,13 @@ export class DesktopHostProcess {
+@@ -238,13 +238,13 @@ export class DesktopHostProcess {
    }>()
  
    /**
@@ -141,7 +141,7 @@ index 3eac240..807ec4b 100644
      private readonly runtimeDir: string,
      private readonly projectDir: string,
      private readonly options: DesktopHostProcessOptions = {},
-@@ -255,7 +255,7 @@ export class DesktopHostProcess {
+@@ -258,7 +258,7 @@ export class DesktopHostProcess {
      if (this.child !== undefined) return this.readyPromise
      const entry = join(this.runtimeDir, 'node_modules', '@deepseek-ai', 'dsh-desktop-host', 'lib', 'index.js')
      const { inspectPort, primaryRuntime, packageManager, frameReceiverPath, environment = process.env, channels = [] } = this.options
@@ -150,7 +150,7 @@ index 3eac240..807ec4b 100644
        '--expose-internals',
        ...(inspectPort === undefined ? [] : [`--inspect=127.0.0.1:${String(inspectPort)}`]),
        entry,
-@@ -267,7 +267,7 @@ export class DesktopHostProcess {
+@@ -270,7 +270,7 @@ export class DesktopHostProcess {
        ...(frameReceiverPath === undefined ? [] : ['--frame-receiver-path', frameReceiverPath]),
      ], {
        cwd: this.projectDir,
@@ -160,10 +160,10 @@ index 3eac240..807ec4b 100644
      })
      this.child = child
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index ede9ee2..d111c9d 100644
+index 5d5d267..12d41d2 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
-@@ -66,6 +66,7 @@ import { readDesktopSettings } from './settings.ts'
+@@ -68,6 +68,7 @@ import { readDesktopSettings } from './settings.ts'
  import { readDesktopLocaleCache, writeDesktopLocaleCache } from './locale-cache.ts'
  import { DesktopUpdateDialog, type UpdateDialogOptions } from './update-dialog.ts'
  import { readDesktopRuntime } from './runtime-tree.ts'
@@ -171,7 +171,7 @@ index ede9ee2..d111c9d 100644
  import { DesktopBrowserGuests } from './browser-guests.ts'
  import { installDesktopShortcuts } from './keyboard.ts'
  import { DesktopUpdateOverlays } from './update-overlay.ts'
-@@ -202,14 +203,15 @@ protocol.registerSchemesAsPrivileged([{
+@@ -228,14 +229,15 @@ protocol.registerSchemesAsPrivileged([{
  interface RuntimeResources {
    readonly frameReceiverPath: string
    readonly nodeBin: string
@@ -189,7 +189,7 @@ index ede9ee2..d111c9d 100644
    const nodeBin = development ? join(app.getAppPath(), 'scripts', 'node-bin') : join(process.resourcesPath, 'runtime', 'bin')
    const pnpm = (development ? process.env.DSH_DESKTOP_PNPM_ENTRY : undefined)
      ?? (development ? join(app.getAppPath(), 'node_modules', 'pnpm', 'bin', 'pnpm.mjs')
-@@ -218,7 +220,7 @@ function runtimeResources(): RuntimeResources {
+@@ -244,7 +246,7 @@ function runtimeResources(): RuntimeResources {
      ?? (development ? join(app.getAppPath(), '.desktop-build', 'development', 'project') : join(app.getAppPath(), 'dsh'))
    const nativeRoot = development ? app.getAppPath() : join(process.resourcesPath, 'app.asar.unpacked')
    const frameReceiverPath = join(nativeRoot, 'lib', 'native', `${process.platform}-${process.arch}`, 'frame-forwarding.node')
@@ -198,7 +198,7 @@ index ede9ee2..d111c9d 100644
  }
  
  function developmentPrimaryRuntime(): string {
-@@ -546,7 +548,8 @@ async function main(): Promise<void> {
+@@ -586,7 +588,8 @@ async function main(): Promise<void> {
      () => locale.id === 'zh-CN' ? 'zh_CN' : 'en_US', process.platform === 'win32' || process.platform === 'linux' ? process.platform : 'darwin',
      owner => isMandatory() || updateOverlays.input(owner).blocked)
    const backend = new DesktopBackendController((onFailure) => {
@@ -294,10 +294,10 @@ index 020f3d7..d3da528 100644
          PATH: `${join(support, 'bin')}${delimiter}${path ?? ''}`,
        },
 diff --git a/apps/desktop/tests/host-process.spec.ts b/apps/desktop/tests/host-process.spec.ts
-index 8bd4db0..c1776b5 100644
+index a4cde90..904bbaa 100644
 --- a/apps/desktop/tests/host-process.spec.ts
 +++ b/apps/desktop/tests/host-process.spec.ts
-@@ -16,6 +16,10 @@ vi.mock('node:child_process', async (importOriginal) => {
+@@ -17,6 +17,10 @@ vi.mock('node:child_process', async (importOriginal) => {
  const roots: string[] = []
  const hosts: DesktopHostProcess[] = []
  
@@ -308,7 +308,7 @@ index 8bd4db0..c1776b5 100644
  const HTTP_HOST = `
  import { createServer } from 'node:http'
  import { writeFileSync } from 'node:fs'
-@@ -101,7 +105,7 @@ function projectWithHost(source = HTTP_HOST): string {
+@@ -102,7 +106,7 @@ function projectWithHost(source = HTTP_HOST): string {
  function hostProcess(
    runtime: string, profile = runtime, onFailure?: (error: Error) => void, environment = process.env,
  ): DesktopHostProcess {
@@ -317,7 +317,7 @@ index 8bd4db0..c1776b5 100644
    hosts.push(host)
    return host
  }
-@@ -173,7 +177,7 @@ ${HTTP_HOST}`)
+@@ -174,7 +178,7 @@ ${HTTP_HOST}`)
      const journal = new OperationJournal(directory, { recordBytes: 4096, segmentBytes: 8192, queuedBytes: 8192 })
      onTestFinished(async () => { await journal.close() })
      const sink = vi.fn(value => journal.enqueue(JSON.stringify(value)))
@@ -326,7 +326,7 @@ index 8bd4db0..c1776b5 100644
      hosts.push(first)
      await first.start()
      await first.stop()
-@@ -185,7 +189,7 @@ ${HTTP_HOST}`)
+@@ -186,7 +190,7 @@ ${HTTP_HOST}`)
      const warning = vi.spyOn(console, 'error').mockImplementation(() => {})
      try {
        const failure = vi.fn()
@@ -335,7 +335,7 @@ index 8bd4db0..c1776b5 100644
          onFailure: failure, onPluginOperation() { throw new Error('sink unavailable') },
        })
        hosts.push(second)
-@@ -249,7 +253,7 @@ ${HTTP_HOST}`)
+@@ -250,7 +254,7 @@ ${HTTP_HOST}`)
          }
        },
      }
@@ -344,7 +344,7 @@ index 8bd4db0..c1776b5 100644
      hosts.push(host)
      expect((await host.start()).url).toBe('http://127.0.0.1:3080/')
      await host.stop(true)
-@@ -257,7 +261,7 @@ ${HTTP_HOST}`)
+@@ -258,7 +262,7 @@ ${HTTP_HOST}`)
      expect(stopping).toEqual([false, true])
  
      const failing: DesktopHostChannel = { attach: (_child, link) => () => { link.fail(new Error('channel refused the Host')); return true } }
@@ -353,7 +353,7 @@ index 8bd4db0..c1776b5 100644
        runtime, { channels: [failing] })
      hosts.push(refused)
      await expect(refused.start()).rejects.toThrow('channel refused the Host')
-@@ -403,7 +407,7 @@ process.send({ type: 'starting', runId: randomUUID() })
+@@ -404,7 +408,7 @@ process.send({ type: 'starting', runId: randomUUID() })
        'receiverArgs: process.argv.slice(7), pnpm: process.argv[5], nodeBin: process.argv[6], primaryRuntime: process.argv[4], runtime: process.argv[2]'))
      const primaryRuntime = join(runtime, 'external-primary-runtime')
      const receiverPath = join(runtime, 'Desktop resources', 'frame-forwarding.node')
@@ -362,7 +362,7 @@ index 8bd4db0..c1776b5 100644
        primaryRuntime, frameReceiverPath: receiverPath, packageManager: { pnpm: join(runtime, 'pnpm.mjs'), nodeBin: join(runtime, 'bin') },
      })
      hosts.push(host)
-@@ -447,7 +451,7 @@ process.send({ type: 'starting', runId: randomUUID() })
+@@ -448,7 +452,7 @@ process.send({ type: 'starting', runId: randomUUID() })
  
    it('settles teardown when the executable cannot be spawned', async () => {
      const runtime = projectWithHost()
@@ -371,7 +371,7 @@ index 8bd4db0..c1776b5 100644
      hosts.push(host)
      await expect(host.start()).rejects.toThrow()
      await host.stop()
-@@ -493,7 +497,7 @@ process.send({ type: 'starting', runId: randomUUID() })
+@@ -510,7 +514,7 @@ process.send({ type: 'starting', runId: randomUUID() })
  it.each([null, 'stable-account'])('carries Platform identity %s over private IPC and clears credentials on shutdown', async (userId) => {
    const runtime = projectWithHost(HTTP_HOST.replace("process.send({ type: 'ready'", "process.send({ type: 'platform-session', session: { origin: 'https://platform.deepseek.com', userId: " + JSON.stringify(userId) + ", token: 'fixture-secret', embeddedPageDist: 'feat/test' } }); process.send({ type: 'ready'"))
    const changed = vi.fn()
@@ -380,7 +380,7 @@ index 8bd4db0..c1776b5 100644
    hosts.push(host)
    await host.start()
    expect(changed).toHaveBeenCalledWith({ origin: 'https://platform.deepseek.com', userId, token: 'fixture-secret', embeddedPageDist: 'feat/test' })
-@@ -506,7 +510,7 @@ it.each([undefined, '', 7])('rejects malformed Platform account identity %s on p
+@@ -523,7 +527,7 @@ it.each([undefined, '', 7])('rejects malformed Platform account identity %s on p
    const runtime = projectWithHost(HTTP_HOST.replace("process.send({ type: 'ready'",
      `process.send({ type: 'platform-session', session: ${JSON.stringify(session)} }); process.send({ type: 'ready'`))
    const changed = vi.fn()
@@ -390,7 +390,7 @@ index 8bd4db0..c1776b5 100644
    await expect(host.start()).rejects.toThrow('invalid IPC event')
    expect(changed.mock.calls).toEqual([[null]])
 diff --git a/apps/desktop/tests/main-startup.spec.ts b/apps/desktop/tests/main-startup.spec.ts
-index 33667a8..aad7aba 100644
+index 9834dd9..c27e32d 100644
 --- a/apps/desktop/tests/main-startup.spec.ts
 +++ b/apps/desktop/tests/main-startup.spec.ts
 @@ -1,5 +1,6 @@
@@ -400,7 +400,7 @@ index 33667a8..aad7aba 100644
  import type { AccountView } from '@deepseek-ai/dsh-deepseek-account/types'
  import { WINDOWS_TITLEBAR_HEIGHT } from '../src/windows-layout.ts'
  import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
-@@ -182,7 +183,7 @@ const harness = await vi.hoisted(async () => {
+@@ -187,7 +188,7 @@ const harness = await vi.hoisted(async () => {
        return this.exited.promise
      })
      constructor(
@@ -409,7 +409,7 @@ index 33667a8..aad7aba 100644
        readonly options: DesktopHostProcessOptions = {},
      ) { hosts.push(this) }
    }
-@@ -537,12 +538,16 @@ afterEach(async () => {
+@@ -544,12 +545,16 @@ afterEach(async () => {
  })
  
  describe('desktop main startup', () => {
@@ -428,7 +428,7 @@ index 33667a8..aad7aba 100644
        runtime: join('desktop-test-app', 'dsh'),
      })
    })
-@@ -551,7 +556,10 @@ describe('desktop main startup', () => {
+@@ -558,7 +563,10 @@ describe('desktop main startup', () => {
      harness.app.isPackaged = packaged
      await readyForUpdate()
      const host = harness.hosts[0]!
@@ -440,7 +440,7 @@ index 33667a8..aad7aba 100644
      expect(host.options.primaryRuntime).toBe(packaged
        ? join('desktop-test-resources', 'runtime', 'primary-runtime') : 'test-primary-runtime')
      expect(host.options.packageManager).toMatchObject({
-@@ -3173,7 +3181,7 @@ describe('desktop main startup', () => {
+@@ -3424,7 +3432,7 @@ describe('desktop main startup', () => {
      await Promise.all([retry, secondRetry, harness.navigated.promise])
      expect(harness.applyRelease).toHaveBeenCalledTimes(1)
      expect(harness.hosts[0]).toMatchObject({
@@ -449,7 +449,7 @@ index 33667a8..aad7aba 100644
        runtime: join(harness.app.getAppPath(), 'dsh'),
        options: {
          primaryRuntime: join('desktop-test-resources', 'runtime', 'primary-runtime'),
-@@ -3200,7 +3208,7 @@ describe('desktop main startup', () => {
+@@ -3451,7 +3459,7 @@ describe('desktop main startup', () => {
      await harness.hostStarted.promise
      const project = join(harness.app.getAppPath(), '.desktop-build', 'development', 'project')
      expect(harness.hosts[0]).toMatchObject({

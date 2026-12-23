@@ -1,8 +1,8 @@
 diff --git a/apps/desktop/scripts/prepare-dsh.ts b/apps/desktop/scripts/prepare-dsh.ts
-index f1acddb..5750c8b 100644
+index ab38e47..5e1670d 100644
 --- a/apps/desktop/scripts/prepare-dsh.ts
 +++ b/apps/desktop/scripts/prepare-dsh.ts
-@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto'
+@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto'
  import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
  import { tmpdir } from 'node:os'
  import { delimiter, join, relative, resolve } from 'node:path'
@@ -11,35 +11,55 @@ index f1acddb..5750c8b 100644
  import { createRuntimeProjectMetadata } from '../src/project-manager.ts'
  import { DESKTOP_HOST_PROTOCOL_VERSION } from '../src/host-protocol.ts'
  import { parseDesktopRelease, type DesktopRelease } from '../src/release.ts'
-@@ -49,6 +49,9 @@ const RUNTIME_ROOT = BUILD_PATHS.runtime
- const PNPM_BUILD_STATE = BUILD_PATHS.dshPnpm
- const PACKAGE_SET_ROOT = BUILD_PATHS.packageSet
- const NODE = preparedElectronExecutable(BUILD_PATHS.electron, desktopTargetPlatform(resolveDesktopBuildTarget()).platform)
-+// The payload is installed and smoked under the runtime that will host it, so the native binaries it
-+// resolves are the ones the shipped Host loads.
-+const HOST_RUNTIME = desktopNodeRuntime(desktopTargetPlatform(resolveDesktopBuildTarget()).platform, NODE, join(RUNTIME_ROOT, 'primary-runtime'))
+@@ -39,7 +39,6 @@ import { verifyAppCastHelper } from './verify-app-cast-helper.ts'
+ import { buildCuaAnimator } from './build-cua-animator.ts'
+ import { verifyWindowsCuaHelper } from './verify-windows-cua-helper.ts'
+ import { readCuaApplication } from '../../../scripts/cua-helper/payload.ts'
+-import { downloadRuntimeNpmPackage } from '../../../scripts/primary-runtime/prepare.ts'
+ import { selectOfficeEngine } from '../../../scripts/libreoffice-packages.mjs'
+ 
+ const APP_ROOT = resolve(import.meta.dirname, '..')
+@@ -54,6 +53,7 @@ const TARGET = desktopTargetPlatform(resolveDesktopBuildTarget())
+ const NODE = preparedElectronExecutable(BUILD_PATHS.electron, TARGET.platform)
+ // A Windows host may not run the target CPU, so pnpm runs under the workspace Electron of the same release.
+ const BUILD_NODE = TARGET.platform === 'win32' ? createRequire(import.meta.url)('electron') as string : NODE
++const HOST_RUNTIME = desktopNodeRuntime(TARGET.platform, BUILD_NODE, join(RUNTIME_ROOT, 'primary-runtime'))
  const PNPM = join(RUNTIME_ROOT, 'primary-runtime', 'dependencies', 'pnpm', 'bin', 'pnpm.mjs')
  
  function manifestVersion(path: string, subject: string): string {
-@@ -82,7 +85,7 @@ function runPnpm(args: readonly string[]): Promise<void> {
+@@ -87,7 +87,7 @@ function runPnpm(args: readonly string[]): Promise<void> {
      const userConfig = join(config, 'npmrc')
      mkdirSync(config, { recursive: true })
      writeFileSync(userConfig, '')
--    const child = spawn(NODE, [
+-    const child = spawn(BUILD_NODE, [
 +    const child = spawn(HOST_RUNTIME.executable, [
        '--expose-internals',
        PNPM,
        `--config.registry=${registry}`,
-@@ -102,7 +105,7 @@ function runPnpm(args: readonly string[]): Promise<void> {
-         NPM_CONFIG_REGISTRY: registry,
+@@ -110,7 +110,7 @@ function runPnpm(args: readonly string[]): Promise<void> {
          NPM_CONFIG_STORE_DIR: STORE_ROOT,
          NPM_CONFIG_USERCONFIG: userConfig,
--        ...desktopNodeEnvironment(NODE, join(RUNTIME_ROOT, 'bin'), {}),
+         npm_config_arch: TARGET.arch,
+-        ...desktopNodeEnvironment(BUILD_NODE, join(RUNTIME_ROOT, 'bin'), {}),
 +        ...desktopNodeEnvironment(HOST_RUNTIME, join(RUNTIME_ROOT, 'bin'), {}),
          PATH: `${join(RUNTIME_ROOT, 'bin')}${delimiter}${process.env.PATH ?? ''}`,
          XDG_CACHE_HOME: join(PNPM_BUILD_STATE, 'cache'),
          XDG_CONFIG_HOME: config,
-@@ -196,7 +199,7 @@ async function main(): Promise<void> {
+@@ -162,13 +162,6 @@ async function main(): Promise<void> {
+         recursive: true, dereference: true,
+         filter: source => desktopRuntimeFileExclusion(relative(modules, source), target, officeEngine) === undefined,
+       })
+-      if (targetName === 'linux-x64') {
+-        await downloadRuntimeNpmPackage({
+-          name: '@janhapke/sharp-electron', version: '0.35.4-electron.1',
+-          url: 'https://registry.npmjs.org/@janhapke/sharp-electron/-/sharp-electron-0.35.4-electron.1.tgz',
+-          integrity: 'sha512-a8G1T2Cs+SND8Be61gJspHNoUXXVQujbfnHr1+a6IxsPgDNSId58LjiL+HMPg0pCxyMY7aC8U/INRWRp7G7RXQ==',
+-        }, join(DSH_OUTPUT_ROOT, 'node_modules', 'sharp'), BUILD_PATHS.downloads)
+-      }
+     })
+     writeFileSync(join(DSH_OUTPUT_ROOT, 'package.json'), `${JSON.stringify({
+       name: '@deepseek-ai/dsh-desktop-runtime', private: true, version: release.version, type: 'module',
+@@ -205,7 +198,7 @@ async function main(): Promise<void> {
      })
      const descriptor = await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'runtime:verify-before-smoke', () => verifyDesktopRuntime(DSH_OUTPUT_ROOT, release.version, target))
      if (!process.argv.includes('--defer-runtime-smoke')) {
@@ -49,7 +69,7 @@ index f1acddb..5750c8b 100644
      }
    } catch (error) {
 diff --git a/apps/desktop/scripts/prepare-runtime.ts b/apps/desktop/scripts/prepare-runtime.ts
-index 26a1d34..9c0f098 100644
+index ca6fc08..e3a486c 100644
 --- a/apps/desktop/scripts/prepare-runtime.ts
 +++ b/apps/desktop/scripts/prepare-runtime.ts
 @@ -9,6 +9,7 @@ import { downloadArtifact } from '@electron/get'
@@ -60,7 +80,7 @@ index 26a1d34..9c0f098 100644
  import { packagingStep } from './packaging-step.mjs'
  import { preparePrimaryRuntime } from './prepare-primary-runtime.ts'
  import { prepareDesktopCli } from './prepare-cli.ts'
-@@ -55,19 +56,25 @@ async function main(): Promise<void> {
+@@ -57,19 +58,25 @@ async function main(): Promise<void> {
    mkdirSync(RUNTIME_ROOT, { recursive: true })
    const preparePrimary = () => packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'prepare:primary-runtime',
      () => preparePrimaryRuntime({ deferSmoke: values['defer-primary-runtime-smoke'] }))
@@ -89,3 +109,32 @@ index 26a1d34..9c0f098 100644
    writeFileSync(join(RUNTIME_ROOT, 'versions.json'), `${JSON.stringify({
      schemaVersion: 1,
      node: nodeVersion,
+diff --git a/apps/desktop/scripts/runtime-file-policy.ts b/apps/desktop/scripts/runtime-file-policy.ts
+index 6eaaebe..76f7a04 100644
+--- a/apps/desktop/scripts/runtime-file-policy.ts
++++ b/apps/desktop/scripts/runtime-file-policy.ts
+@@ -23,9 +23,6 @@ export function desktopRuntimeFileExclusion(
+   const packageParts = parts.slice(parts.lastIndexOf('node_modules') + 1)
+   const nameParts = packageParts[0]?.startsWith('@') ? 2 : 1
+   const name = packageParts.slice(0, nameParts).join('/')
+-  if (target.platform === 'linux' && target.arch === 'x64' && ['sharp', '@img/sharp-linux-x64', '@img/sharp-libvips-linux-x64'].includes(name)) {
+-    return 'replaced by the Linux Electron sharp distribution'
+-  }
+   const entry = packageParts.slice(nameParts).join('/')
+   if (name === '@deepseek-ai/dsh-cua-macos' && entry.startsWith('native/bin/')) {
+     const platform = packageParts[nameParts + 2]
+diff --git a/apps/desktop/tests/runtime-file-policy.spec.ts b/apps/desktop/tests/runtime-file-policy.spec.ts
+index 99e6778..21b057c 100644
+--- a/apps/desktop/tests/runtime-file-policy.spec.ts
++++ b/apps/desktop/tests/runtime-file-policy.spec.ts
+@@ -8,8 +8,8 @@ import { runtimeFixture } from './runtime-fixture.ts'
+ 
+ const windows = { platform: 'win32' as const, arch: 'x64' }
+ 
+-it.each(['sharp', '@img/sharp-linux-x64', 'plugin/node_modules/@img/sharp-libvips-linux-x64'])('replaces %s only in the Linux x64 payload', (path) => {
+-  expect(desktopRuntimeFileExclusion(path, { platform: 'linux', arch: 'x64' }, 'linux-x64-glibc')).toBeDefined()
++it.each(['sharp', '@img/sharp-linux-x64', 'plugin/node_modules/@img/sharp-libvips-linux-x64'])('keeps %s for the standalone Linux Node runtime', (path) => {
++  expect(desktopRuntimeFileExclusion(path, { platform: 'linux', arch: 'x64' }, 'linux-x64-glibc')).toBeUndefined()
+   expect(desktopRuntimeFileExclusion(path, windows, 'win32-x64')).toBeUndefined()
+ })
+ 

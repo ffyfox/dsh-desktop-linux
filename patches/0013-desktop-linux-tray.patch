@@ -1,8 +1,8 @@
 diff --git a/apps/desktop/scripts/electron-builder-config.mjs b/apps/desktop/scripts/electron-builder-config.mjs
-index 61b9c71..72de187 100644
+index 660248f..ffcd21a 100644
 --- a/apps/desktop/scripts/electron-builder-config.mjs
 +++ b/apps/desktop/scripts/electron-builder-config.mjs
-@@ -179,8 +179,10 @@ export function createElectronBuilderConfig(
+@@ -170,8 +170,10 @@ export function createElectronBuilderConfig(
      extraResources: [
        { from: buildPaths.runtime, to: 'runtime' },
        { from: fileURLToPath(new URL('../resources/icon-windows.png', import.meta.url)), to: 'icon.png' },
@@ -112,67 +112,101 @@ index c2a0007..64053e4 100644
  import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
  import { dirname } from 'node:path'
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index d111c9d..fd883bb 100644
+index 5d5d267..5020c7a 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
-@@ -1332,15 +1332,22 @@ async function main(): Promise<void> {
+@@ -1382,16 +1382,22 @@ async function main(): Promise<void> {
      tray?.relabel()
    }
    refreshApplicationMenu()
 -  const trayIconPath = development ? join(app.getAppPath(), 'resources', 'tray-windows.ico') : join(process.resourcesPath, 'tray.ico')
--  if (process.platform === 'win32') {
 +  // Windows picks a bitmap out of the multi-size ICO by display scale; Linux's StatusNotifierItem host
 +  // scales the single PNG to the panel's icon size instead.
 +  const trayIconPath = development
 +    ? join(app.getAppPath(), 'resources', process.platform === 'win32' ? 'tray-windows.ico' : 'tray-linux.png')
 +    : join(process.resourcesPath, process.platform === 'win32' ? 'tray.ico' : 'tray-linux.png')
-+  if (process.platform === 'win32' || process.platform === 'linux') {
+   const createDesktopTray = (): void => {
      // The tray is the way back to a hidden window; without it, relaunching the application still focuses it.
 +    // On Linux the context menu is the entry that always works: a StatusNotifierItem host is free to show the
 +    // menu on a left click instead of forwarding one.
      try {
-       tray = new DesktopTray({ iconPath: trayIconPath, locale: currentDesktopLocale,
+-      tray = new DesktopTray({ iconPath: process.platform === 'linux' ? applicationIconPath : trayIconPath, locale: currentDesktopLocale,
++      tray = new DesktopTray({ iconPath: trayIconPath, locale: currentDesktopLocale,
          open: () => { focusPrimaryWindow() }, quit: () => { app.quit() } })
      } catch (error) { console.warn('desktop tray: unavailable', error) }
    }
+   if (process.platform === 'win32' || (process.platform === 'linux' && desktopSettings.linuxTrayEnabled && await hasLinuxTrayHost())) createDesktopTray()
 -  const backgroundNotice = process.platform === 'win32'
-+  // The confirmation sends the user to the tray, so it covers exactly the platforms that create one.
 +  const backgroundNotice = process.platform === 'win32' || process.platform === 'linux'
      ? new DesktopBackgroundNotice({ markerPath: join(app.getPath('userData'), 'background-close-confirmed'),
        locale: () => locale, show: ordinaryMessageBox, focus: () => { updateDialog.focus() } })
      : undefined
+@@ -1503,8 +1509,12 @@ async function main(): Promise<void> {
+       pendingLinuxCloses.delete(window)
+       if (linuxCloseAllowed(businessClose) || window.isDestroyed()) return
+       if (updateDialog.isOpen) { updateDialog.focus(); return }
+-      if (registered) window.hide()
+-      else window.minimize()
++      if (!registered) { window.minimize(); return }
++      const hide = (): void => {
++        if (!linuxCloseAllowed(businessClose) && !window.isDestroyed()) hideMainWindow(window)
++      }
++      if (window === mainWindow && backgroundNotice !== undefined) backgroundNotice.close(hide)
++      else hide()
+     })()
+   }
+   const bindLinuxClose = (window: BrowserWindow, businessClose: () => boolean): void => {
+@@ -1512,7 +1522,8 @@ async function main(): Promise<void> {
+       if (linuxCloseAllowed(businessClose)) return
+       event.preventDefault()
+       if (updateDialog.isOpen) { updateDialog.focus(); return }
+-      app.quit()
++      if (window === mainWindow) dismissLinuxWindow(window, businessClose)
++      else app.quit()
+     })
+     const caption = (event: Electron.IpcMainEvent, action: unknown): void => {
+       if (linuxCloseAllowed(businessClose) || window.isDestroyed() || event.sender !== window.webContents
 diff --git a/apps/desktop/src/tray.ts b/apps/desktop/src/tray.ts
-index b2ce416..1764a25 100644
+index 9de54cc..53405f4 100644
 --- a/apps/desktop/src/tray.ts
 +++ b/apps/desktop/src/tray.ts
-@@ -1,11 +1,12 @@
--/** Windows system tray: the always-present way back to a hidden window and the explicit quit entry. */
-+/** Windows and Linux system tray: the always-present way back to a hidden window and the explicit quit entry. */
- 
- import { Menu, nativeImage, Tray } from 'electron'
- import type { DesktopLocale } from './locale.ts'
+@@ -5,7 +5,8 @@ import type { DesktopLocale } from './locale.ts'
  
  /** Main-process actions the tray triggers; both run the same paths as the window and application menu. */
  export interface DesktopTrayOptions {
--  /** Multi-size ICO rendered by `scripts/render-tray-icon.ts`; Windows picks the bitmap for the display scale. */
+-  /** Windows multi-size ICO or Linux application PNG. */
 +  /** Multi-size ICO or single PNG rendered by `scripts/render-tray-icon.ts`; Windows picks the bitmap for
 +   * the display scale while the Linux tray host scales the one PNG itself. */
    readonly iconPath: string
    readonly locale: () => DesktopLocale
    /** Show and focus the primary window. */
 diff --git a/apps/desktop/tests/main-startup.spec.ts b/apps/desktop/tests/main-startup.spec.ts
-index aad7aba..1dfca8e 100644
+index 9834dd9..f457fce 100644
 --- a/apps/desktop/tests/main-startup.spec.ts
 +++ b/apps/desktop/tests/main-startup.spec.ts
-@@ -942,8 +942,10 @@ describe('desktop main startup', () => {
-     harness.ipcOn.mock.calls.find(([channel]) => channel === DESKTOP_IPC.localeChanged)![1](
-       { sender, senderFrame: sender.mainFrame }, nextLocale,
-     )
-+    // Linux rebuilds the tray context menu during this refresh as well, so the latest
-+    // build is not necessarily the application menu.
-     const refreshed = platform === 'win32' ? applicationMenuItems()
--      : harness.menu.mock.lastCall![0][0]!.submenu as MenuItemConstructorOptions[]
-+      : harness.menu.mock.calls.filter(call => Array.isArray(call[0]?.[0]?.submenu)).at(-1)![0][0]!.submenu as MenuItemConstructorOptions[]
-     expect(refreshed.filter(item => item.role === 'toggleDevTools' && item.visible !== false)).toEqual([
-       { role: 'toggleDevTools', label: nextLocale === 'en' ? en.toggleDevToolsMenu : zh.toggleDevToolsMenu },
-     ])
+@@ -1939,6 +1939,7 @@ describe('desktop main startup', () => {
+ 
+   it.each([
+     ['caption', true, true], ['caption', true, false], ['caption', false, false],
++    ['native', true, true], ['native', false, false],
+     ['Ctrl+W', true, true], ['Ctrl+W', false, false],
+   ] as const)('dismisses via %s with Linux tray host=%s and registered item=%s', async (source, hasHost, registered) => {
+     vi.stubGlobal('process', { ...process, platform: 'linux' })
+@@ -1949,7 +1950,8 @@ describe('desktop main startup', () => {
+       const host = await readyWorkspace()
+       const window = harness.windows[0]!
+       expect(harness.trays).toHaveLength(hasHost ? 1 : 0)
+-      if (source === 'caption') dismissLinuxWorkspace()
++      if (source === 'native') window.close()
++      else if (source === 'caption') dismissLinuxWorkspace()
+       else {
+         const snapshot = await Promise.resolve(invoke(DESKTOP_IPC.shortcutsGet, 'app', [
+           { id: 'page.close', defaults: { 'desktop:linux': { code: 'KeyW', modifiers: ['primary'] } } },
+@@ -1958,6 +1960,7 @@ describe('desktop main startup', () => {
+       }
+       await vi.advanceTimersByTimeAsync(0)
+       if (registered) {
++        expect(harness.backgroundNotice.close).toHaveBeenCalledOnce()
+         expect(window.hide).toHaveBeenCalled()
+         expect(host.inspectQuit).not.toHaveBeenCalled()
+         harness.trays[0]!.emit('click')

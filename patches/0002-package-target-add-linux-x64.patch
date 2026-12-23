@@ -1,17 +1,5 @@
-diff --git a/apps/desktop/scripts/desktop-upload-plan.ts b/apps/desktop/scripts/desktop-upload-plan.ts
-index d74cb28..71377b7 100644
---- a/apps/desktop/scripts/desktop-upload-plan.ts
-+++ b/apps/desktop/scripts/desktop-upload-plan.ts
-@@ -26,6 +26,7 @@ const TARGETS = {
-   'mac-arm64': { platform: 'darwin', arch: 'arm64' },
-   'mac-x64': { platform: 'darwin', arch: 'x64' },
-   'linux-x64': { platform: 'linux', arch: 'x64' },
-+  'linux-arm64': { platform: 'linux', arch: 'arm64' },
-   'win-x64': { platform: 'win32', arch: 'x64' },
- } as const satisfies Record<DesktopPackageTargetName, {
-   readonly platform: NodeJS.Platform
 diff --git a/apps/desktop/scripts/package-target.ts b/apps/desktop/scripts/package-target.ts
-index 0142f9d..4f8e0cd 100644
+index 730022c..aaf2e97 100644
 --- a/apps/desktop/scripts/package-target.ts
 +++ b/apps/desktop/scripts/package-target.ts
 @@ -62,6 +62,7 @@ export interface DesktopPackageTarget {
@@ -22,7 +10,7 @@ index 0142f9d..4f8e0cd 100644
    'mac-arm64': {
      name: 'mac-arm64',
      platform: 'darwin',
-@@ -180,8 +181,8 @@ export function resolveDesktopPackageTarget(
+@@ -187,8 +188,8 @@ export function resolveDesktopPackageTarget(
      throw new Error(`desktop package: unsupported target ${JSON.stringify(name)}; expected ${Object.keys(TARGETS).join(', ')}`)
    }
    const target = TARGETS[name]
@@ -31,5 +19,14 @@ index 0142f9d..4f8e0cd 100644
 +  if (target.platform === 'linux' && (hostPlatform !== 'linux' || hostArch !== target.arch)) {
 +    throw new Error(`desktop package: ${name} requires a Linux ${target.arch} build host`)
    }
-   if (target.platform === 'win32' && (hostPlatform !== 'win32' || hostArch !== 'x64')) {
-     throw new Error('desktop package: win-x64 requires a Windows x64 build host')
+   if (target.platform === 'win32' && hostPlatform !== 'win32') {
+     throw new Error(`desktop package: ${name} requires a Windows build host`)
+@@ -340,7 +341,7 @@ async function resolveRequestedBuildVersion(
+   const requested = invocation.requestedBuildVersion
+   if (requested === undefined) return productVersion
+   if (requested !== AUTOMATIC_BUILD_VERSION) return validateDesktopBuildVersion(requested, productVersion)
+-  if (invocation.target.name === 'linux-x64') throw new Error('desktop package: Linux local builds require an explicit build version for version overrides')
++  if (invocation.target.platform === 'linux') throw new Error('desktop package: Linux local builds require an explicit build version for version overrides')
+   const paths = desktopTargetBuildPaths(invocation.target.name, environment)
+   return suggestDesktopBuildVersion({
+     productVersion, target: invocation.target.name,
