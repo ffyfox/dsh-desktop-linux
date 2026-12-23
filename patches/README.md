@@ -1,6 +1,6 @@
 # 补丁
 
-按文件名顺序应用（见 `scripts/apply-patches.sh`），全部相对上游 `22a53e17`（tag `dsh-v0.3.0-rc.4`）。
+按文件名顺序应用（见 `scripts/apply-patches.sh`），全部相对上游 `42235f12`（tag `dsh-v0.3.0-rc.5`）。
 
 组织约定：**一条改动只属于一个补丁**。每个补丁都是相对同一个基线的独立 diff，改动互不重复、
 按编号应用（顺序依赖见下）。补丁由 `git diff -- <files>` 从开发工作树生成；**一个文件可以被
@@ -26,11 +26,11 @@ hunk 一起带进来。
 其中 4 个是新增文件。`0019` 共用 `src/main.ts`、`src/preload-windows.ts`、`src/welcome-window.ts`、`tests/main-startup.spec.ts`、
 `tests/preload-windows.client.spec.ts`、`tests/welcome-window.spec.ts` 与 `packages/client/ui-sidebar/src/client/SidebarRoot.module.css`，同样依赖于前序补丁落位；`0020` 共用 `scripts/prepare-runtime.ts`、`src/main.ts` 与 `tests/main-startup.spec.ts`，同样依赖于前序补丁落位。`apply-patches.sh --check` 从上游 HEAD 建立临时索引，按编号顺序试打整套补丁，不读取工作树改动。双路线验证仍走 `check-static.sh --with-upstream`。
 
-已验证（0.3.0-rc.4）：相对 `0.3.0-rc.3` 共 4 笔提交、462 个文件变更（`package.json` 450 个、非 `package.json` 12 个；核心变化：Bash 工具执行期允许省略 `description` 参数并适配客户端终端卡片模型；Node 门槛 `^24.22.3 || >=26.13.1`、pnpm `11.28.5`、Electron `44.11.5`、`primary-runtime` Node `24.22.3` 均未变）。17 个补丁中 16 个逐字节未变，仅 `0006`（`apps/desktop/package.json`）的 `index` 行 blob 哈希随上游改动更新（hunk 行号与内容零变化）；无补丁冲突、退役或新增。
-`0001`–`0016` 在干净树独立 `git apply --check` 全过（`0017` 起依赖前序补丁，见上）。17 个补丁按序打在完整的上游 release 源码包（tag `dsh-v0.3.0-rc.4`）与隔离树上，`patch -Np1 --fuzz=0`（makepkg 的 `prepare()`）与 `git apply`（`apply-patches.sh` / CI）均干净通过且两条路线逐字节一致（除 GNU patch 留下的 `.orig` 备份）；`makepkg --verifysource` 校验 19 项 source 全部通过。
-`build.sh --all` 7 分 16 秒一次出齐三格式：AppImage `411,455,531` B（sha256 `0a0a054e…`）、deb `347,855,312` B（`db2abaa5…`）、rpm `293,315,456` B（`3558e0b1…`），准备与打包前后冒烟（含原生 LibreOffice 文档转换往返与离线插件装卸）均通过。
-`verify.sh --all --runtime` **49 通过 / 0 失败 / 7 跳过**（6 个为旧版 `0.3.0-rc.2` 与 `0.3.0-rc.3` 产物跳过、1 个为 `3080` 未监听）：核心二进制最高 GLIBC `2.28`（≤ 2.31）、原生 LibreOffice 二进制 `bin/dsoffice` 最高 GLIBC `2.28`（≤ 2.31）、可选语音 `2.32`（≤ 2.32），Host 跑在 `primary-runtime` Node `24.22.3` 上且收到 `DSH_DESKTOP_RESOURCES_PATH`（`0017`），`data-windows-titlebar` 与 `[data-windows-menu]` 在场（`0016`），2 个渲染进程均在独立 user namespace 且 seccomp 生效，StatusNotifierItem 托盘菜单可读，共享根隔离且真实 `~/.dsh` 未被触碰。产物内 `resources/runtime/cli/bin/dsh` 与 `command-manager.js` 存在（`0020`）、`resources/app.asar` 不存在（Linux 关 asar）、`linux-unpacked` 的 `package.json` 版本 `0.3.0-rc.4`、Electron `44.11.5`、`resources/app/package.json` 的 `dshBuildCommit` 记 `22a53e17…`（`dshBuildDirty: true`）。
-去代理下上游桌面单测（`apps/desktop/tests` + `apps/desktop-host/tests`）`184` 文件（`179` 通过 / `5` 跳过）`2380` 用例（`2338` 通过 / `42` 跳过 / `0` 失败）；补丁波及的包外单测整包跑 `69` 文件 `1679` 用例全通过；rc.4 变更包（`ui-tool` 与 `tool-bash`）单测 `30` 文件 `838` 用例全通过。
+已验证（0.3.0-rc.5）：相对 `0.3.0-rc.4` 共 7 笔提交、472 个文件变更（`package.json` 450 个、非 `package.json` 22 个；核心变化：pwsh 工具执行期允许省略 `description` 参数，客户端终端卡片适配并修正前台命令超时转后台的状态显示，预览样例同步补齐；Node 门槛 `^24.22.3 || >=26.13.1`、pnpm `11.28.5`、Electron `44.11.5`、`primary-runtime` Node `24.22.3` 均未变）。17 个补丁中 16 个逐字节未变，仅 `0006`（`apps/desktop/package.json`）的 `index` 行 blob 哈希随上游改动更新（hunk 行号与内容零变化）；无补丁冲突、退役或新增。
+`0001`–`0016` 在干净树独立 `git apply --check` 全过（`0017` 起依赖前序补丁，见上）。17 个补丁按序打在完整的上游 release 源码包（tag `dsh-v0.3.0-rc.5`）与隔离树上，`patch -Np1 --fuzz=0`（makepkg 的 `prepare()`）与 `git apply`（`apply-patches.sh` / CI）均干净通过且两条路线逐字节一致（除 GNU patch 留下的 `.orig` 备份）；`makepkg --verifysource` 校验 19 项 source 全部通过。
+`build.sh --all` 15 分 36 秒一次出齐三格式（含清缓存后重建 payload store）：AppImage `411,484,381` B（sha256 `28975bc1…`）、deb `347,696,436` B（`e9ccf38b…`）、rpm `293,348,060` B（`2d9ad7fd…`），准备与打包前后冒烟（含原生 LibreOffice 文档转换往返与离线插件装卸）均通过。
+`verify.sh --all --runtime` **51 通过 / 0 失败 / 1 跳过**（1 个为 `3080` 未监听）：核心二进制与原生 LibreOffice `bin/dsoffice` 最高 GLIBC `2.28`（≤ 2.31）、可选语音 `2.32`（≤ 2.32），deb 架构 `amd64` / rpm 架构 `x86_64`，Host 跑在 `primary-runtime` Node `24.22.3` 上且收到 `DSH_DESKTOP_RESOURCES_PATH`（`0017`），`data-windows-titlebar` 与 `[data-windows-menu]` 在场（`0016`），2 个渲染进程均在独立 user namespace 且 seccomp 生效，StatusNotifierItem 托盘菜单可读，共享根隔离且真实 `~/.dsh` 未被触碰。产物内 `resources/runtime/cli/bin/dsh` 与 `command-manager.js` 存在（`0020`）、`resources/app.asar` 不存在（Linux 关 asar）、`linux-unpacked` 的 `package.json` 版本 `0.3.0-rc.5`、Electron `44.11.5`、`resources/app/package.json` 的 `dshBuildCommit` 记 `42235f12…`（`dshBuildDirty: true`）。
+去代理下上游桌面单测（`apps/desktop/tests` + `apps/desktop-host/tests`）`184` 文件（`179` 通过 / `5` 跳过）`2380` 用例（`2338` 通过 / `42` 跳过 / `0` 失败）；补丁波及的包外单测整包跑 `69` 文件 `1679` 用例全通过；rc.5 变更包（`ui-tool`、`tool-pwsh` 与 `webworker-runtime` 预览样例单测）`30` 文件（`28` 通过 / `2` 跳过）`765` 用例（`758` 通过 / `7` 跳过 / `0` 失败）。
 
 **编号 `0014` 已作废，空号不复用。** 它当年把 lockfile 里 electron 的解析从 44.0.0 提到 44.4.5
 （那个版本的 Linux 托盘在 KDE 与 GNOME 下都注册不上）；0.2.1-alpha.2 的 lockfile 自己解析到 44.7.0，
@@ -297,7 +297,7 @@ GNOME 的桌面双击最大化还没跑（留给实机复核与三发行版矩�
 ## 注意
 
 - **补丁全部应用后，上游自己的桌面单测应该零失败 —— 这是「改了行为、spec 有没有跟上」的判据。**
-  实测 2026-12-17（0.3.0-rc.4）：`~/.local/share/dsh-pnpm-11/node_modules/.bin/pnpm exec vitest run
+  实测 2026-12-23（0.3.0-rc.5）：`~/.local/share/dsh-pnpm-11/node_modules/.bin/pnpm exec vitest run
   apps/desktop/tests apps/desktop-host/tests`
   → 0 失败（184 个文件：179 通过 / 5 跳过；2380 个用例：2338 通过 / 42 跳过）；补丁波及的包外 spec 整包跑 69 文件 1679 用例全通过（`desktop-publisher`、`ui-brand-official`、`ui-layout`、`ui-sidebar`、`ui-plugin-manager`、`ui-schedule` 与 `client-build-environment`）。**改源码行为的补丁要在同一个补丁里改掉对应的 spec**（`0008`、`0016`、`0020` 就是这么做的，其中 `0008` 与 `0016` 共用 `tests/main-startup.spec.ts`）。`scripts/` 与 CI 都不跑上游单测。跑的时候注意三点：用隔离版 pnpm 11（`~/.local/share/dsh-pnpm-11/node_modules/.bin/pnpm`，本机 11.7.0；本机 `/usr/bin/pnpm` 已是 12.14.0 的 ELF、`~/.npm-global/bin/pnpm` 是 9.15.4，两者都会遮蔽它）；摘掉代理（`env -u NODE_OPTIONS -u NODE_USE_ENV_PROXY -u http_proxy -u https_proxy -u HTTP_PROXY -u HTTPS_PROXY`），否则 `host-process.spec.ts` 会因 `127.0.0.1` 也被代理接管而多红几个；**先确认 `native/system/packages/<host>/bin/` 里 `prebuilds.json` 声明的二进制都在**（linux-x64 是 `landlock-run` + `glibc/system.node` + `musl/system.node`）—— `build:native-system` 带 `--host-addon-only`，只编 host 的 Node-API 件，`landlock-run` 与 musl 那份要用 musl 工具链另编；缺了它上游 `flock-entry.ts` 会走 `node $npm_execpath` 重建，碰上二进制入口的 pnpm 就报 `SyntaxError: Invalid or unexpected token`（2026-10-17 在这台机器上撞到过：本机没有 musl 工具链，
   这次是把已打包产物里的同源二进制补进树里才跑通的，15 个用例全在 `macos-notarization-proxy.spec.ts`）。
