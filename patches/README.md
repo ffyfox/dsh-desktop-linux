@@ -195,7 +195,7 @@ Chromium 的 undo 栈）。测试上 `main-startup.spec.ts` 的平台菜单用�
 （`^\d{1,3}$` 校验，越界或非法回落默认）；`prefers-reduced-transparency: reduce` 时下限 90%。
 
 实测：KDE Plasma 6 / Wayland 上视口 820→791→820（`Alt` 按下与再按一次），
-GNOME 50（Ubuntu 26.04.1）、GNOME 48（Debian 13）、GNOME 50（Fedora 44）都是 783→754→783，普通模式
+GNOME 50（Ubuntu 26.04.1）、GNOME 48（Debian 13）、GNOME 50（Fedora 44）都是 783→754→783，Debian 13 纯 X11（GNOME 48 / Xorg，Depth 32）下为 820→791→820（侧栏半透明 alpha=0.4、托盘退出 1s、0 残留），普通模式
 `Alt` 无效且 caption 仍是 40px；计算样式读数侧栏浅色 `color(srgb 0.9615… / 0.4)`、深色 `/ 0.5`、
 `DSH_DESKTOP_GLASS_TINT=80` 为 `/ 0.8`，侧栏面板 `rgba(0,0,0,0)`、内容区 `rgb(255,255,255)`（深色
 `rgb(21,21,23)`）、New Session `rgba(255,255,255,0.55)`，「降低透明度」下变成 `/ 0.9`。Hyprland 边缘
@@ -260,7 +260,7 @@ KDE Plasma 6（kwin_wayland / Wayland，DPR 2，1536×960）上复核了同一�
 | 欢迎窗 | 恰好 600×700（与 `useContentSize` 的请求一致），右上角有原生关闭钮，`env(titlebar-area-width)` = 561 / 600 |
 
 Hyprland 那张表里欢迎窗是 620×720、KDE 是 600×700 —— 同一个 `useContentSize`，两边的边框计算不同，都不影响布局。
-GNOME 的桌面双击最大化还没跑（留给实机复核与三发行版矩阵）。
+Debian 13 纯 X11（GNOME 48 / Xorg，0.3.0-rc.5 AppImage，1280×820，Depth 32，`_GTK_FRAME_EXTENTS=16, 16, 10, 32`）复核：拖拽 caption 条（`(320,146)` → `(428,218)`）、双击最大化（`1920×1048`）与再双击还原（`(428,218)`）均正常；窗口按钮同样跟随 GTK 装饰布局（默认 `appmenu:close` 为单关闭钮 `env(titlebar-area-width)` = 1241，改为 `:minimize,maximize,close` 后呈现右置三按钮 `env(titlebar-area-width)` = 1167，改为 `close,minimize,maximize:` 后呈现左置三按钮 `env(titlebar-area-x)` = 113、`env(titlebar-area-width)` = 1167，切换钮 x=125、菜单 x=161，均无重叠）。
 左置按钮复验（0.2.2-rc.5 `--dir` 构建，1280×820，隔离 keyfile）：Hyprland 0.57.2 / Wayland（`adw-gtk3`）下 `close,minimize,maximize:` 测得 `env(titlebar-area-x)` = 113（覆盖层宽 1167 / 1280），展开态切换钮 x=125..153、菜单 x=161 起，收起态切换钮 x=125..153、New Session x=161..189、菜单 x=197 起；对照 `:close` 下 `env(titlebar-area-x)` = 0（覆盖层宽 1241 / 1280），展开态切换钮 x=12..40、菜单 x=48 起，收起态切换钮 x=12..40、New Session x=48..76、菜单 x=84 起。KDE Plasma 6 / Wayland（`Breeze`）下 `close,minimize,maximize:` 测得 `env(titlebar-area-x)` = 72（覆盖层宽 1208 / 1280），展开态切换钮 x=84..112、菜单 x=120 起，收起态切换钮 x=84..112、New Session x=120..148、菜单 x=156 起，双态均无重叠。
 
 ## 让 Linux 也支持内置 `dsh` 命令与菜单管理（0020）

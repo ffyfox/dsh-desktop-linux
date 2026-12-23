@@ -160,13 +160,12 @@ problem, please open an [issue](https://github.com/ffyfox/dsh-desktop-linux/issu
 | Arch Linux · Hyprland 0.57 · Wayland · x86_64 | **Tested**, works |
 | Arch Linux · niri 26.04 · Wayland · x86_64 | **Tested**, works |
 | Ubuntu 26.04 LTS · GNOME 50 · Wayland · x86_64 | **Tested**, works |
-| Debian 13 · GNOME 48 · Wayland · x86_64 | **Tested**, works (the tray needs an extension, see [Known limitations](#known-limitations)) |
+| Debian 13 · GNOME 48 · Wayland / X11 · x86_64 | **Tested**, works (the tray needs an extension, see [Known limitations](#known-limitations)) |
 | Fedora 44 Workstation · GNOME 50 · Wayland · x86_64 | **Tested**, works (the tray needs an extension, see [Known limitations](#known-limitations)) |
 | KylinOS · aarch64 | **Tested**, works |
 | aarch64 (AppImage / rpm / Arch package) | Built and launch smoke-tested in CI |
 | Other distributions (Linux Mint / CachyOS, …) | Not tested |
 | Other DEs / WMs (Xfce / Sway, …) | Not tested |
-| X11 | Not tested |
 
 ## Known limitations
 
