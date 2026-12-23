@@ -155,13 +155,12 @@ cd pkgbuild && makepkg -si
 | Arch Linux · Hyprland 0.57 · Wayland · x86_64 | **已实测**，正常 |
 | Arch Linux · niri 26.04 · Wayland · x86_64 | **已实测**，正常 |
 | Ubuntu 26.04 LTS · GNOME 50 · Wayland · x86_64 | **已实测**，正常 |
-| Debian 13 · GNOME 48 · Wayland · x86_64 | **已实测**，正常（托盘要装扩展，见[已知限制](#已知限制)） |
+| Debian 13 · GNOME 48 · Wayland / X11 · x86_64 | **已实测**，正常（托盘要装扩展，见[已知限制](#已知限制)） |
 | Fedora 44 Workstation · GNOME 50 · Wayland · x86_64 | **已实测**，正常（托盘要装扩展，见[已知限制](#已知限制)） |
 | 银河麒麟 · aarch64 | **已实测**，正常 |
 | aarch64（AppImage / rpm / Arch 包） | 已在 CI 通过构建与启动冒烟 |
 | 其他发行版（Linux Mint / CachyOS 等） | 未验证 |
 | 其他 DE/WM（Xfce / Sway 等） | 未验证 |
-| X11 | 未验证 |
 
 ## 已知限制
 
