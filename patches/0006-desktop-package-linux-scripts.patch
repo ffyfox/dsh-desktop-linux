@@ -1,8 +1,8 @@
 diff --git a/apps/desktop/package.json b/apps/desktop/package.json
-index b3ce7f2..2042b26 100644
+index 289c61a..db03a4a 100644
 --- a/apps/desktop/package.json
 +++ b/apps/desktop/package.json
-@@ -46,6 +46,10 @@
+@@ -47,6 +47,10 @@
      "package:win:arm64": "tsx scripts/package-target.ts win-arm64",
      "package:win:arm64:unsigned": "tsx scripts/package-target.ts win-arm64 --unsigned",
      "package:win:arm64:dir": "tsx scripts/package-target.ts win-arm64 --dir",
@@ -77,16 +77,16 @@ index 4348284..06154f0 100644
        DSH_CLIENT_VERSION: '1.2.3',
        ...(dirty === 'true' ? { DSH_CLIENT_GIT_DIRTY: 'true' } : {}),
 diff --git a/scripts/client-build-environment.ts b/scripts/client-build-environment.ts
-index 6eed371..646acbc 100644
+index 164d55b..6586184 100644
 --- a/scripts/client-build-environment.ts
 +++ b/scripts/client-build-environment.ts
-@@ -206,6 +206,9 @@ export function resolveClientBuildEnvironment(
-       DSH_CLIENT_VERSION: version,
-       ...(profile === 'official' ? OFFICIAL_CLIENT_BUILD_ENVIRONMENT : {
-         DSH_CLIENT_BUILD_PROFILE: 'local',
-+        // Linux packages are unsigned, so packaging selects the local profile; they keep
-+        // the official product title instead of presenting as a local build.
-+        DSH_CLIENT_TITLE: OFFICIAL_CLIENT_BUILD_ENVIRONMENT.DSH_CLIENT_TITLE,
-         ...(environment.DSH_CLIENT_GIT_DIRTY === 'true' ? { DSH_CLIENT_GIT_DIRTY: 'true' } : {}),
-       }),
-     }
+@@ -217,6 +217,9 @@ export function resolveClientBuildEnvironment(
+     DSH_CLIENT_VERSION: version,
+     ...(profile === 'official' ? OFFICIAL_CLIENT_BUILD_ENVIRONMENT : {
+       DSH_CLIENT_BUILD_PROFILE: 'local',
++      // Linux packages are unsigned, so packaging selects the local profile; they keep
++      // the official product title instead of presenting as a local build.
++      DSH_CLIENT_TITLE: OFFICIAL_CLIENT_BUILD_ENVIRONMENT.DSH_CLIENT_TITLE,
+       ...(environment.DSH_CLIENT_GIT_DIRTY === 'true' ? { DSH_CLIENT_GIT_DIRTY: 'true' } : {}),
+     }),
+   }

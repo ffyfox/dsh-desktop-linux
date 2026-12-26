@@ -635,39 +635,39 @@ index 6133faf..77b609c 100644
      selectedSessionTitle = 'Session title'
      const { instance, frame, slotCalls, getByTestId } = mountFrame()
 diff --git a/packages/client/ui-plugin-manager/src/client/PluginManagerPage.module.css b/packages/client/ui-plugin-manager/src/client/PluginManagerPage.module.css
-index 1261004..431c54e 100644
+index 1261004..9c29c8e 100644
 --- a/packages/client/ui-plugin-manager/src/client/PluginManagerPage.module.css
 +++ b/packages/client/ui-plugin-manager/src/client/PluginManagerPage.module.css
-@@ -280,8 +280,10 @@
- /* macOS hiddenInset titlebar: the frame's top clearance keeps the head below
-    the window's top strip in both sidebar states so it never jumps, and the head
-    owns the window drag over its own box — clearance included — so this page's
--   top strip drags without a frame band. */
--:global([data-platform='darwin']) .pageHead {
-+   top strip drags without a frame band. Linux glass mode publishes the same
-+   step (its sidebar strip stands in for the traffic lights), so it pads alike. */
-+:global([data-platform='darwin']) .pageHead,
-+:global(html[data-platform='linux']:not([data-windows-titlebar])) .pageHead {
+@@ -285,6 +285,12 @@
    padding-top: calc(var(--plugin-page-top-inset) + var(--dsh-frame-top-clearance, 0px));
  }
  
++/* Linux glass mode publishes the same step (its sidebar strip stands in for the
++   traffic lights), so it pads alike without altering the darwin rule above. */
++:global(html[data-platform='linux']:not([data-windows-titlebar])) .pageHead {
++  padding-top: calc(var(--plugin-page-top-inset) + var(--dsh-frame-top-clearance, 0px));
++}
++
+ .pageHeading {
+   min-width: 0;
+   max-width: 100%;
 diff --git a/packages/client/ui-schedule/src/client/TaskManagerPage.module.css b/packages/client/ui-schedule/src/client/TaskManagerPage.module.css
-index ce860c8..7ca8192 100644
+index ce860c8..00014c4 100644
 --- a/packages/client/ui-schedule/src/client/TaskManagerPage.module.css
 +++ b/packages/client/ui-schedule/src/client/TaskManagerPage.module.css
-@@ -67,8 +67,10 @@
- }
- 
- /* macOS hiddenInset titlebar: the Plugins page's head carries the frame's top
--   clearance above its own 28px inset, so both pages keep the same 76px total. */
--:global([data-platform='darwin']) .pageHeading {
-+   clearance above its own 28px inset, so both pages keep the same 76px total.
-+   Linux glass mode publishes the same step and keeps the two pages aligned. */
-+:global([data-platform='darwin']) .pageHeading,
-+:global(html[data-platform='linux']:not([data-windows-titlebar])) .pageHeading {
+@@ -72,6 +72,12 @@
    padding-top: calc(28px + var(--dsh-frame-top-clearance, 0px));
  }
  
++/* Linux glass mode publishes the same step and keeps the two pages aligned
++   without altering the darwin rule above. */
++:global(html[data-platform='linux']:not([data-windows-titlebar])) .pageHeading {
++  padding-top: calc(28px + var(--dsh-frame-top-clearance, 0px));
++}
++
+ /* The first-level page title, on the Plugins page's own `pageTitle` step
+    (20px/28px/500): this page and that page are sibling first-level entries, so
+    their titles share one size. The theme carries no size token for this step,
 diff --git a/packages/client/ui-sidebar/src/client/SidebarRoot.module.css b/packages/client/ui-sidebar/src/client/SidebarRoot.module.css
 index 77c69c5..01ff387 100644
 --- a/packages/client/ui-sidebar/src/client/SidebarRoot.module.css
@@ -685,7 +685,7 @@ index 77c69c5..01ff387 100644
     tucks 12px back under it, still clear of the toggle (28px control centered
     in the strip ends at y 40). */
 diff --git a/packages/client/ui-sidebar/src/client/SidebarRoot.tsx b/packages/client/ui-sidebar/src/client/SidebarRoot.tsx
-index 9d1e143..295facd 100644
+index f10c528..b370d8c 100644
 --- a/packages/client/ui-sidebar/src/client/SidebarRoot.tsx
 +++ b/packages/client/ui-sidebar/src/client/SidebarRoot.tsx
 @@ -243,6 +243,13 @@ export function SidebarRoot({
@@ -726,7 +726,7 @@ index 9d1e143..295facd 100644
  
        {/* The label fades before the hover/focus shortcut, including on translucent backgrounds. */}
 diff --git a/packages/client/ui-sidebar/tests/sidebar-root.client.spec.tsx b/packages/client/ui-sidebar/tests/sidebar-root.client.spec.tsx
-index feeb45f..bb7e2bb 100644
+index 5e08172..2e159de 100644
 --- a/packages/client/ui-sidebar/tests/sidebar-root.client.spec.tsx
 +++ b/packages/client/ui-sidebar/tests/sidebar-root.client.spec.tsx
 @@ -502,6 +502,17 @@ it('keeps the macOS sidebar toggle in its top strip', () => {
