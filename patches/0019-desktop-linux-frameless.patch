@@ -867,7 +867,7 @@ index f1844b4..3005eb4 100644
      const window = createWindow()
      const loaded = Promise.withResolvers<undefined>()
 diff --git a/packages/client/ui-sidebar/src/client/SidebarRoot.module.css b/packages/client/ui-sidebar/src/client/SidebarRoot.module.css
-index 01ff387..e12f4dd 100644
+index 345810e..045537a 100644
 --- a/packages/client/ui-sidebar/src/client/SidebarRoot.module.css
 +++ b/packages/client/ui-sidebar/src/client/SidebarRoot.module.css
 @@ -48,7 +48,7 @@
@@ -907,10 +907,10 @@ index 3a290c1..72cb64e 100644
 +  })
  })
 diff --git a/tsconfig.client.json b/tsconfig.client.json
-index dc6c6a5..b7a64ad 100644
+index 5603ee5..3e7a64f 100644
 --- a/tsconfig.client.json
 +++ b/tsconfig.client.json
-@@ -21,6 +21,7 @@
+@@ -26,6 +26,7 @@
      "apps/desktop/src/browser-guests.ts",
      "apps/desktop/src/ipc.ts",
      "apps/desktop/src/update-overlay.ts",
