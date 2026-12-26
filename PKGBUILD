@@ -16,10 +16,10 @@
 # pnpm 9 会报 ERR_PNPM_LOCKFILE_CONFIG_MISMATCH。
 
 pkgname=dsh-desktop-linux
-pkgver=0.4.0alpha3
+pkgver=0.4.0rc1
 pkgrel=1
-_tag='dsh-v0.4.0-alpha.3'
-_commit='aea4633933c8dbe57e6f1dec92d368e28f117ce4'
+_tag='dsh-v0.4.0-rc.1'
+_commit='a27af8b2726eccfcbdbffc1c79b5100248bb81bc'
 # GitHub 源码包的顶层目录名 = <repo>-<tag>，tag 自带的 "v" 不剥（实测 dsh-v0.2.1-alpha.2）
 _srcdirname="deepseek-harness-$_tag"
 _pnpm_version='11.28.5'
@@ -107,13 +107,13 @@ source=("$pkgname-$pkgver.tar.gz::https://github.com/deepseek-ai/deepseek-harnes
         # 补丁系列是文本 diff，装不下托盘 PNG —— GNU patch（makepkg 与 PKGBUILD 都用它）
         # 不支持 git 的二进制补丁。所以这张图作为普通本地 source 平铺过来，由 prepare() 放进源码树。
         'tray-linux.png')
-sha256sums=('8091af49a067ccb9bd958f64b8922e5af5c08b465938420485e0130c436d6f17'
+sha256sums=('062899cf60aaff507f2ad96eabfe7366598d35a40a3f689560c45a2d03ac70ae'
             'cd64cc309604a43ea8e6738eff7edf020e2ab6733b19d3853a1bfcf61cf31f6e'
             '29b0713c0f45c5091f71aae29382c2dd2d24352034fe0b515c6c417a278724b1'
             'd2762df6bfcfcee0d1f620e1bf8e36542e2824806941337c6ef6c875f710b574'
             '9d6f4b0c701d68ff350cbe97ae7ca1b9c723338417ac813ec90b0fb014c95968'
             '898571ff1464f68c7ba63cbb000e1eb30bd255e21c0c75dcdc51fa5e76220c4f'
-            'b016b1249fa99af04f9f8d7c225eabdb6ff2c6aaefb0f0f3f19e82641eb9fe8d'
+            '6aadd274024cedee4b48824351a91601f756f002fca2ce682207609aebe1c67d'
             '3f4ac89bd73483db043906d8b8ef714388c00db7bf57ff595ec39378d5018fa0'
             'c0ebcff445713bd091bd0d60cf1cb727958c8e1f5fc09325aec48683a3f5c0f4'
             '8331ff3252a8a41f0785a9d2a88b14a64d20c63b44c9c9d7fbbaaf5157159976'

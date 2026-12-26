@@ -1,6 +1,6 @@
 # 补丁
 
-按文件名顺序应用（见 `scripts/apply-patches.sh`），全部相对上游 `aea4633933c8dbe57e6f1dec92d368e28f117ce4`（tag `dsh-v0.4.0-alpha.3`）。
+按文件名顺序应用（见 `scripts/apply-patches.sh`），全部相对上游 `a27af8b2726eccfcbdbffc1c79b5100248bb81bc`（tag `dsh-v0.4.0-rc.1`）。
 
 组织约定：**一条改动只属于一个补丁**。每个补丁都是相对同一个基线的独立 diff，改动互不重复、
 按编号应用（顺序依赖见下）。补丁由 `git diff -- <files>` 从开发工作树生成；**一个文件可以被
@@ -26,7 +26,7 @@ hunk 一起带进来。
 其中 4 个是新增文件。`0019` 共用 `src/main.ts`、`src/preload-caption.ts`、`src/welcome-window.ts`、`tests/main-startup.spec.ts`、
 `tests/preload-windows.client.spec.ts`、`tests/welcome-window.spec.ts` 与 `packages/client/ui-sidebar/src/client/SidebarRoot.module.css`，同样依赖于前序补丁落位；`0020` 共用 `scripts/prepare-runtime.ts`、`src/main.ts` 与 `tests/main-startup.spec.ts`，同样依赖于前序补丁落位。`apply-patches.sh --check` 从上游 HEAD 建立临时索引，按编号顺序试打整套补丁，不读取工作树改动。双路线验证仍走 `check-static.sh --with-upstream`。
 
-已验证（0.4.0-alpha.3）：`./scripts/verify.sh --all --runtime` 为 **51 通过 / 7 跳过 / 0 失败**。
+已验证（0.4.0-rc.1，`a27af8b`）：17 个补丁中 16 个逐字节不变，`0006` 仅刷新 `apps/desktop/package.json` 的 blob index。`build.sh --all` 三格式（AppImage / deb / rpm）通过（10 分 5 秒）。`./scripts/verify.sh --all --runtime` 为 **51 通过 / 7 跳过 / 0 失败**。
 上游桌面单测（`apps/desktop/tests`、`apps/desktop-host/tests`，去代理、pnpm 11、`--testTimeout=20000`）共 186 个文件（181 通过 / 5 跳过），用例 2,441 通过 / 43 跳过 / 0 失败。
 补丁波及的包外单测共 90 个文件（89 通过 / 1 跳过），用例 2,091 通过 / 1 跳过 / 0 失败，其中 `client-build-environment.host.spec.ts` 12/12、`sidebar-root.client.spec.tsx` 48/48、`task-manager-page.client.spec.tsx` 138/138。
 本仓脚本单测 `tests/` 24/24 通过。
