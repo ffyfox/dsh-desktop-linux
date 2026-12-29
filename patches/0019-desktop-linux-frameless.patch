@@ -867,11 +867,11 @@ index f1844b4..3005eb4 100644
      const window = createWindow()
      const loaded = Promise.withResolvers<undefined>()
 diff --git a/packages/client/ui-sidebar/src/client/SidebarRoot.module.css b/packages/client/ui-sidebar/src/client/SidebarRoot.module.css
-index 345810e..045537a 100644
+index 8e76049..461c1dc 100644
 --- a/packages/client/ui-sidebar/src/client/SidebarRoot.module.css
 +++ b/packages/client/ui-sidebar/src/client/SidebarRoot.module.css
 @@ -48,7 +48,7 @@
- :global([data-windows-titlebar]) .toggle {
+ .windowsTitlebar .toggle {
    position: fixed;
    top: calc((var(--dsh-windows-titlebar-height) - 28px) / 2);
 -  left: 12px;
@@ -879,8 +879,8 @@ index 345810e..045537a 100644
    z-index: 30;
    -webkit-app-region: no-drag;
  }
-@@ -94,7 +94,7 @@
- :global([data-windows-titlebar]) .collapsed .newSession {
+@@ -90,7 +90,7 @@
+ .windowsTitlebar.collapsed .newSession {
    position: fixed;
    top: calc((var(--dsh-windows-titlebar-height) - 28px) / 2);
 -  left: 48px;
@@ -889,7 +889,7 @@ index 345810e..045537a 100644
    padding: 0;
    border: none;
 diff --git a/packages/client/ui-sidebar/tests/sidebar-styles.client.spec.ts b/packages/client/ui-sidebar/tests/sidebar-styles.client.spec.ts
-index 3a290c1..72cb64e 100644
+index 2dc7438..29f4f44 100644
 --- a/packages/client/ui-sidebar/tests/sidebar-styles.client.spec.ts
 +++ b/packages/client/ui-sidebar/tests/sidebar-styles.client.spec.ts
 @@ -240,4 +240,13 @@ describe('SidebarRoot.module.css', () => {
@@ -898,10 +898,10 @@ index 3a290c1..72cb64e 100644
    })
 +
 +  it('offsets fixed caption controls past left-placed window buttons via titlebar-area-x', () => {
-+    expect(declarations(':global([data-windows-titlebar]) .toggle')?.get('left')).toBe(
++    expect(declarations('.windowsTitlebar .toggle')?.get('left')).toBe(
 +      'calc(var(--dsh-windows-titlebar-x, 0px) + 12px)',
 +    )
-+    expect(declarations(':global([data-windows-titlebar]) .collapsed .newSession')?.get('left')).toBe(
++    expect(declarations('.windowsTitlebar.collapsed .newSession')?.get('left')).toBe(
 +      'calc(var(--dsh-windows-titlebar-x, 0px) + 48px)',
 +    )
 +  })

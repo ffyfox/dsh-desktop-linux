@@ -1,6 +1,6 @@
 # 补丁
 
-按文件名顺序应用（见 `scripts/apply-patches.sh`），全部相对上游 `a27af8b2726eccfcbdbffc1c79b5100248bb81bc`（tag `dsh-v0.4.0-rc.1`）。
+按文件名顺序应用（见 `scripts/apply-patches.sh`），全部相对上游 `29eacede0b60be1d4943f53ab40854d55a207ffd`（tag `dsh-v0.4.0-rc.2`）。
 
 组织约定：**一条改动只属于一个补丁**。每个补丁都是相对同一个基线的独立 diff，改动互不重复、
 按编号应用（顺序依赖见下）。补丁由 `git diff -- <files>` 从开发工作树生成；**一个文件可以被
@@ -26,9 +26,9 @@ hunk 一起带进来。
 其中 4 个是新增文件。`0019` 共用 `src/main.ts`、`src/preload-caption.ts`、`src/welcome-window.ts`、`tests/main-startup.spec.ts`、
 `tests/preload-windows.client.spec.ts`、`tests/welcome-window.spec.ts` 与 `packages/client/ui-sidebar/src/client/SidebarRoot.module.css`，同样依赖于前序补丁落位；`0020` 共用 `scripts/prepare-runtime.ts`、`src/main.ts` 与 `tests/main-startup.spec.ts`，同样依赖于前序补丁落位。`apply-patches.sh --check` 从上游 HEAD 建立临时索引，按编号顺序试打整套补丁，不读取工作树改动。双路线验证仍走 `check-static.sh --with-upstream`。
 
-已验证（0.4.0-rc.1，`a27af8b`）：17 个补丁中 16 个逐字节不变，`0006` 仅刷新 `apps/desktop/package.json` 的 blob index。`build.sh --all` 三格式（AppImage / deb / rpm）通过（10 分 5 秒）。`./scripts/verify.sh --all --runtime` 为 **51 通过 / 7 跳过 / 0 失败**。
+已验证（0.4.0-rc.2，`29eacede`）：17 个补丁中 14 个逐字节不变，`0006` 仅刷新 `apps/desktop/package.json` 的 blob index，`0018` 对 5 个交集文件干净三路合并（仅更新 index 与行号偏移），`0019` 适配上游 `a6d7cfef8` 的 `.windowsTitlebar` 选择器重构（更新 `SidebarRoot.module.css` 与 `sidebar-styles.client.spec.ts`）。`build.sh --all` 三格式（AppImage / deb / rpm）通过（6 分 21 秒）。`./scripts/verify.sh --all --runtime` 为 **51 通过 / 7 跳过 / 0 失败**。
 上游桌面单测（`apps/desktop/tests`、`apps/desktop-host/tests`，去代理、pnpm 11、`--testTimeout=20000`）共 186 个文件（181 通过 / 5 跳过），用例 2,441 通过 / 43 跳过 / 0 失败。
-补丁波及的包外单测共 90 个文件（89 通过 / 1 跳过），用例 2,091 通过 / 1 跳过 / 0 失败，其中 `client-build-environment.host.spec.ts` 12/12、`sidebar-root.client.spec.tsx` 48/48、`task-manager-page.client.spec.tsx` 138/138。
+补丁波及的包外单测共 74 个文件，用例 1,868 通过 / 0 失败，其中 `client-build-environment.host.spec.ts` 12/12、`app-frame.client.spec.tsx` 62/62、`sidebar-root.client.spec.tsx` 48/48、`sidebar-styles.client.spec.ts` 14/14、`task-manager-page.client.spec.tsx` 138/138。
 本仓脚本单测 `tests/` 24/24 通过。
 
 **编号 `0014` 已作废，空号不复用。** 它当年把 lockfile 里 electron 的解析从 44.0.0 提到 44.4.5
@@ -209,7 +209,7 @@ Wayland）读数：展开 grid `280px …`、条 52px、切换钮 `(240,11)`（�
 
 | 补丁 | 覆盖文件 | 内容 |
 |---|---|---|
-| `0019-desktop-linux-frameless.patch` | `src/frameless-mode.ts`（新增）、`src/wayland-csd.ts`（新增）、`src/main.ts`、`src/preload-caption.ts`、`src/welcome-window.ts`、`src/update-overlay.ts`、`tsconfig.client.json`、`tests/{frameless-mode,main-startup,welcome-window,preload-windows.client,wayland-csd,update-overlay}.spec.ts`、`packages/client/ui-sidebar/{src/client/SidebarRoot.module.css,tests/sidebar-styles.client.spec.ts}` | `DSH_DESKTOP_FRAMELESS=1` 时主窗口加 `titleBarStyle: 'hidden'` + `titleBarOverlay`（高度 40、初始色取 `chromeFallbackFill()`），原生按钮由 Electron 自绘（见下），标题区其余部分仍由 0016 的页内 caption 提供；`windowsAppearance` 里 `setTitleBarOverlay` 的门从「只 Windows」放宽到「Windows 或 Linux 无边框」，页面实测出来的侧栏色因此也能刷到原生条上。全屏事件与 preload 的 `data-fullscreen` 监听一并放行到 Linux 无边框（全屏时原生按钮隐藏，caption 要给内容让位）。欢迎窗走同一套覆盖层（高度 42）。`preload-caption.ts` 通过自定义属性 `--dsh-windows-titlebar-x` 桥接 `env(titlebar-area-x, 0px)`，`SidebarRoot.module.css` 的 `.toggle` / `.collapsed .newSession` 叠加该变量、页内菜单宿主叠加 `env(titlebar-area-x, 0px)` 整体右移，系统把按钮放左侧时侧栏控件与菜单同步避让。`wayland-csd.ts` 由 `DSH_DESKTOP_FRAMELESS` 与 Wayland 客户端状态推导并收敛帧状态变化：按 Chromium 顺序判定 Wayland 客户端、圆角判据加首次 `move` 门控（窗口 API 在第一次移动前报的是请求位置而非帧内缩），更新浮层在无边框窗口上从 caption 下方开始并按帧圆角裁切 |
+| `0019-desktop-linux-frameless.patch` | `src/frameless-mode.ts`（新增）、`src/wayland-csd.ts`（新增）、`src/main.ts`、`src/preload-caption.ts`、`src/welcome-window.ts`、`src/update-overlay.ts`、`tsconfig.client.json`、`tests/{frameless-mode,main-startup,welcome-window,preload-windows.client,wayland-csd,update-overlay}.spec.ts`、`packages/client/ui-sidebar/{src/client/SidebarRoot.module.css,tests/sidebar-styles.client.spec.ts}` | `DSH_DESKTOP_FRAMELESS=1` 时主窗口加 `titleBarStyle: 'hidden'` + `titleBarOverlay`（高度 40、初始色取 `chromeFallbackFill()`），原生按钮由 Electron 自绘（见下），标题区其余部分仍由 0016 的页内 caption 提供；`windowsAppearance` 里 `setTitleBarOverlay` 的门从「只 Windows」放宽到「Windows 或 Linux 无边框」，页面实测出来的侧栏色因此也能刷到原生条上。全屏事件与 preload 的 `data-fullscreen` 监听一并放行到 Linux 无边框（全屏时原生按钮隐藏，caption 要给内容让位）。欢迎窗走同一套覆盖层（高度 42）。`preload-caption.ts` 通过自定义属性 `--dsh-windows-titlebar-x` 桥接 `env(titlebar-area-x, 0px)`，`SidebarRoot.module.css` 的 `.windowsTitlebar .toggle` / `.windowsTitlebar.collapsed .newSession` 叠加该变量、页内菜单宿主叠加 `env(titlebar-area-x, 0px)` 整体右移，系统把按钮放左侧时侧栏控件与菜单同步避让。`wayland-csd.ts` 由 `DSH_DESKTOP_FRAMELESS` 与 Wayland 客户端状态推导并收敛帧状态变化：按 Chromium 顺序判定 Wayland 客户端、圆角判据加首次 `move` 门控（窗口 API 在第一次移动前报的是请求位置而非帧内缩），更新浮层在无边框窗口上从 caption 下方开始并按帧圆角裁切 |
 
 **为什么不是 `frame: false`**：Electron 的 `IsWindowControlsOverlayEnabled()` 要求
 `titleBarStyle === 'hidden'` **且** 创建时就带 `titleBarOverlay`。`frame: false` 单独用（不带
@@ -238,7 +238,7 @@ Adwaita，按钮从「无底 ✕」变成「24px 圆盘」。2026-10-30 用同�
 `XDG_CONFIG_HOME` 下是 Breeze 风格无底 ✕，空目录下是 Adwaita 圆盘；所以验按钮样式时不要隔离
 `XDG_CONFIG_HOME`（只隔离 userData 可以用 `--user-data-dir`）。
 
-**左置按钮适配**：LightningCSS 的 CSS Modules 默认只豁免内置白名单 `env()` 名称（如 `safe-area-inset-*`），在 `.module.css` 中直写 `env(titlebar-area-x, 0px)` 会被当作局部标识符混淆成 `<hash>_titlebar-area-x` 从而回落 `0px`；因此由 `preload-caption.ts` 在根元素设置自定义属性 `--dsh-windows-titlebar-x: env(titlebar-area-x, 0px)` 桥接，`SidebarRoot.module.css` 的 `.toggle`（`12px`）与 `.collapsed .newSession`（`48px`）叠加 `var(--dsh-windows-titlebar-x, 0px)`，页内菜单宿主叠加 `env(titlebar-area-x, 0px)` 随 `var(--dsh-windows-menu-start, 48px)` 一并右移，避免左侧窗口按钮遮挡侧栏控件及菜单。在右置按钮、普通模式与全屏下 `env(titlebar-area-x, 0px)` 回落为 `0px`，原有落位保持不变。
+**左置按钮适配**：LightningCSS 的 CSS Modules 默认只豁免内置白名单 `env()` 名称（如 `safe-area-inset-*`），在 `.module.css` 中直写 `env(titlebar-area-x, 0px)` 会被当作局部标识符混淆成 `<hash>_titlebar-area-x` 从而回落 `0px`；因此由 `preload-caption.ts` 在根元素设置自定义属性 `--dsh-windows-titlebar-x: env(titlebar-area-x, 0px)` 桥接，`SidebarRoot.module.css` 的 `.windowsTitlebar .toggle`（`12px`）与 `.windowsTitlebar.collapsed .newSession`（`48px`）叠加 `var(--dsh-windows-titlebar-x, 0px)`，页内菜单宿主叠加 `env(titlebar-area-x, 0px)` 随 `var(--dsh-windows-menu-start, 48px)` 一并右移，避免左侧窗口按钮遮挡侧栏控件及菜单。在右置按钮、普通模式与全屏下 `env(titlebar-area-x, 0px)` 回落为 `0px`，原有落位保持不变。
 
 本机实测（Hyprland 0.56.2 / Wayland，DPR 2，显示器 3072×1920；1280×820 的主窗被平铺成 757×903）：
 

@@ -527,10 +527,10 @@ index b882b3c..9c3b89e 100644
    const body = new ReadableStream({ start(controller) { controller.enqueue(new TextEncoder().encode('stream')); controller.close() } })
    const fetch = vi.fn().mockResolvedValue(new Response(body, { headers: { 'content-encoding': 'gzip', 'set-cookie': 'private' } }))
 diff --git a/packages/client/ui-layout/src/client/AppFrame.module.css b/packages/client/ui-layout/src/client/AppFrame.module.css
-index b1babc5..ba8b479 100644
+index dbaa9dc..d736105 100644
 --- a/packages/client/ui-layout/src/client/AppFrame.module.css
 +++ b/packages/client/ui-layout/src/client/AppFrame.module.css
-@@ -217,6 +217,30 @@
+@@ -229,6 +229,30 @@
    left: 12px;
  }
  
@@ -562,10 +562,10 @@ index b1babc5..ba8b479 100644
     over its own box (ui-web base.css holds the one rule; the ui-theme app-region
     gate lists the rows). The ordering rule that replaces the old "band first"
 diff --git a/packages/client/ui-layout/src/client/AppFrame.tsx b/packages/client/ui-layout/src/client/AppFrame.tsx
-index cff7b12..8a74f43 100644
+index e841e0f..b261fe8 100644
 --- a/packages/client/ui-layout/src/client/AppFrame.tsx
 +++ b/packages/client/ui-layout/src/client/AppFrame.tsx
-@@ -192,10 +192,15 @@ export function AppFrame({
+@@ -199,10 +199,15 @@ export function AppFrame({
      ? 0
      : layoutInfo.sidebar === 0 ? SIDEBAR_DEFAULT : layoutInfo.sidebar
    const rightbarPreference = layoutInfo.rightbar ?? viewport * RIGHTBAR_DEFAULT_RATIO
@@ -584,7 +584,7 @@ index cff7b12..8a74f43 100644
    // Opening on a narrow frame collapses the left sidebar. Eligibility must
    // include that space before the occupant's first shown report arrives.
    const normal = computeColumns(
-@@ -287,9 +292,11 @@ export function AppFrame({
+@@ -294,9 +299,11 @@ export function AppFrame({
    const overlays = useMemo(() => renderSlot('shell.overlay', {}), [renderSlot])
    // The leading seat serves drawers and fully hidden macOS sidebars.
    // Windows native captions keep their controls in the caption row instead.
@@ -598,10 +598,10 @@ index cff7b12..8a74f43 100644
    return (
      <div
 diff --git a/packages/client/ui-layout/tests/app-frame.client.spec.tsx b/packages/client/ui-layout/tests/app-frame.client.spec.tsx
-index 6133faf..77b609c 100644
+index 008371a..0493b7b 100644
 --- a/packages/client/ui-layout/tests/app-frame.client.spec.tsx
 +++ b/packages/client/ui-layout/tests/app-frame.client.spec.tsx
-@@ -298,6 +298,32 @@ describe('AppFrame', () => {
+@@ -322,6 +322,32 @@ describe('AppFrame', () => {
      expect(queryByTestId('shell.leading-content')).toBeNull()
    })
  
@@ -669,10 +669,10 @@ index 2a38804..7dd70f8 100644
     (20px/28px/500): this page and that page are sibling first-level entries, so
     their titles share one size. The theme carries no size token for this step,
 diff --git a/packages/client/ui-sidebar/src/client/SidebarRoot.module.css b/packages/client/ui-sidebar/src/client/SidebarRoot.module.css
-index f1dfcf7..345810e 100644
+index 298f172..8e76049 100644
 --- a/packages/client/ui-sidebar/src/client/SidebarRoot.module.css
 +++ b/packages/client/ui-sidebar/src/client/SidebarRoot.module.css
-@@ -210,6 +210,11 @@
+@@ -206,6 +206,11 @@
    justify-content: flex-start;
  }
  
@@ -685,7 +685,7 @@ index f1dfcf7..345810e 100644
     tucks 12px back under it, still clear of the toggle (28px control centered
     in the strip ends at y 40). */
 diff --git a/packages/client/ui-sidebar/src/client/SidebarRoot.tsx b/packages/client/ui-sidebar/src/client/SidebarRoot.tsx
-index c29dda8..6b73a38 100644
+index f964159..5c6d3d5 100644
 --- a/packages/client/ui-sidebar/src/client/SidebarRoot.tsx
 +++ b/packages/client/ui-sidebar/src/client/SidebarRoot.tsx
 @@ -239,6 +239,13 @@ export function SidebarRoot({
