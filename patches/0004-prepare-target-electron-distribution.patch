@@ -69,18 +69,18 @@ index ab38e47..5e1670d 100644
      }
    } catch (error) {
 diff --git a/apps/desktop/scripts/prepare-runtime.ts b/apps/desktop/scripts/prepare-runtime.ts
-index ca6fc08..e3a486c 100644
+index cd3df0e..2bec0b9 100644
 --- a/apps/desktop/scripts/prepare-runtime.ts
 +++ b/apps/desktop/scripts/prepare-runtime.ts
-@@ -9,6 +9,7 @@ import { downloadArtifact } from '@electron/get'
- import extractZip from 'extract-zip'
+@@ -10,6 +10,7 @@ import extractZip from 'extract-zip'
  import { readPrimaryRuntime } from '../../../packages/skill/tool-workspace-dependencies/src/index.ts'
+ import { isFocusPatchSupported, patchElectronDistribution } from '../packaging/electron-focus-patch/patch.ts'
  import { desktopTargetPlatform, preparedElectronExecutable, resolveDesktopBuildTarget, resolveDesktopTargetBuildPaths } from './desktop-build-paths.mjs'
 +import { desktopNodeRuntime } from '../src/node-environment.ts'
  import { packagingStep } from './packaging-step.mjs'
  import { preparePrimaryRuntime } from './prepare-primary-runtime.ts'
  import { prepareDesktopCli } from './prepare-cli.ts'
-@@ -57,19 +58,25 @@ async function main(): Promise<void> {
+@@ -68,19 +69,25 @@ async function main(): Promise<void> {
    mkdirSync(RUNTIME_ROOT, { recursive: true })
    const preparePrimary = () => packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'prepare:primary-runtime',
      () => preparePrimaryRuntime({ deferSmoke: values['defer-primary-runtime-smoke'] }))
