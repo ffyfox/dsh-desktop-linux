@@ -151,11 +151,15 @@ class PackagingTests(unittest.TestCase):
 
         workflow = yaml.safe_load((ROOT / ".github/workflows/build.yml").read_text())
         package_steps = workflow["jobs"]["package"]["steps"]
-        only_rpm, = [s for s in package_steps
-                     if s.get("with", {}).get("name")
-                     == "${{ steps.upstream.outputs.artifact_prefix }}arm64-rpm-only"]
-        self.assertEqual(only_rpm["if"], "matrix.arch == 'arm64'")
-        self.assertIn("*.rpm", only_rpm["with"]["path"])
+        uploads = [s["with"] for s in package_steps
+                   if s.get("uses", "").startswith("actions/upload-artifact")]
+        for artifact in uploads:
+            self.assertNotIn("arm64-deb-only", artifact["name"])
+            self.assertNotIn("arm64-rpm-only", artifact["name"])
+        bundle_name = ("${{ steps.upstream.outputs.artifact_prefix }}"
+                       "deepseek-harness-desktop-linux-${{ matrix.arch }}")
+        bundle, = [a for a in uploads if a["name"] == bundle_name]
+        self.assertIn("*.rpm", bundle["path"])
 
         job = workflow["jobs"]["rpm-smoke"]
         self.assertIn("package", job["needs"])
@@ -164,7 +168,7 @@ class PackagingTests(unittest.TestCase):
         steps = job["steps"]
         download, = [s for s in steps
                      if s.get("uses", "").startswith("actions/download-artifact")]
-        self.assertEqual(download["with"]["pattern"], "*arm64-rpm-only")
+        self.assertEqual(download["with"]["pattern"], "*deepseek-harness-desktop-linux-arm64")
         install, = [s for s in steps if s.get("name") == "安装 arm64 rpm"]
         self.assertIn("dnf install", install["run"])
         self.assertIn("rpm-pkg/*.rpm", install["run"])
