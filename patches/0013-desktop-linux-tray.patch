@@ -112,10 +112,10 @@ index c2a0007..64053e4 100644
  import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
  import { dirname } from 'node:path'
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index 5d5d267..5020c7a 100644
+index cf813b0..fc5ea95 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
-@@ -1382,16 +1382,22 @@ async function main(): Promise<void> {
+@@ -1387,16 +1387,22 @@ async function main(): Promise<void> {
      tray?.relabel()
    }
    refreshApplicationMenu()
@@ -141,7 +141,7 @@ index 5d5d267..5020c7a 100644
      ? new DesktopBackgroundNotice({ markerPath: join(app.getPath('userData'), 'background-close-confirmed'),
        locale: () => locale, show: ordinaryMessageBox, focus: () => { updateDialog.focus() } })
      : undefined
-@@ -1503,8 +1509,12 @@ async function main(): Promise<void> {
+@@ -1508,8 +1514,12 @@ async function main(): Promise<void> {
        pendingLinuxCloses.delete(window)
        if (linuxCloseAllowed(businessClose) || window.isDestroyed()) return
        if (updateDialog.isOpen) { updateDialog.focus(); return }
@@ -156,7 +156,7 @@ index 5d5d267..5020c7a 100644
      })()
    }
    const bindLinuxClose = (window: BrowserWindow, businessClose: () => boolean): void => {
-@@ -1512,7 +1522,8 @@ async function main(): Promise<void> {
+@@ -1517,7 +1527,8 @@ async function main(): Promise<void> {
        if (linuxCloseAllowed(businessClose)) return
        event.preventDefault()
        if (updateDialog.isOpen) { updateDialog.focus(); return }
@@ -181,7 +181,7 @@ index 9de54cc..53405f4 100644
    readonly locale: () => DesktopLocale
    /** Show and focus the primary window. */
 diff --git a/apps/desktop/tests/main-startup.spec.ts b/apps/desktop/tests/main-startup.spec.ts
-index 9834dd9..f457fce 100644
+index 3186fa6..c83e6cf 100644
 --- a/apps/desktop/tests/main-startup.spec.ts
 +++ b/apps/desktop/tests/main-startup.spec.ts
 @@ -1939,6 +1939,7 @@ describe('desktop main startup', () => {

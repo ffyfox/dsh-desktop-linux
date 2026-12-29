@@ -15,10 +15,10 @@ index 0000000..cb18b79
 +  return process.platform === 'linux' && process.env.DSH_DESKTOP_FRAMELESS === '1'
 +}
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index 269b317..d9d962b 100644
+index beb26eb..90d8da7 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
-@@ -40,7 +40,9 @@ import { DesktopBackendController } from './backend-controller.ts'
+@@ -41,7 +41,9 @@ import { DesktopBackendController } from './backend-controller.ts'
  import { DESKTOP_IPC, SCHEME, assertDesktopSender, type DesktopUpdateState } from './ipc.ts'
  import { readDeviceInfo } from './device-info.ts'
  import { GLASS_ARGUMENT, desktopGlass, glassTint } from './glass-mode.ts'
@@ -28,7 +28,7 @@ index 269b317..d9d962b 100644
  import { desktopUpdateReadyConfirmation, desktopUpdateWarning, formatDesktopMessage, resolveDesktopLocale, resolveDesktopStartupLocale } from './locale.ts'
  import type { DesktopMessages } from './locale.ts'
  import { claimDesktopSingleInstance } from './single-instance.ts'
-@@ -297,8 +299,20 @@ function platformLoginUrl(authorizeUrl: string): string {
+@@ -298,8 +300,20 @@ function platformLoginUrl(authorizeUrl: string): string {
    return url.href
  }
  
@@ -50,7 +50,7 @@ index 269b317..d9d962b 100644
    const window = new BrowserWindow({
      width: 1280,
      height: 820,
-@@ -317,6 +331,13 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
+@@ -318,6 +332,13 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
        titleBarOverlay: { height: WINDOWS_TITLEBAR_HEIGHT, color: chromeFallbackFill(),
          symbolColor: nativeTheme.shouldUseDarkColors ? '#f9fafb' : '#0f1115' },
      } : {}),
@@ -64,7 +64,7 @@ index 269b317..d9d962b 100644
      // hiddenInset places traffic lights inside the sidebar; sidebar vibrancy
      // needs a transparent window background to show through the page.
      ...(process.platform === 'darwin' ? {
-@@ -340,8 +361,13 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
+@@ -341,8 +362,13 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
        webviewTag: primary,
        devTools: true,
        ...(glass ? { additionalArguments: [GLASS_ARGUMENT] } : {}),
@@ -78,7 +78,7 @@ index 269b317..d9d962b 100644
    // Linux draws the caption menubar inside the page; a native menu bar would double that strip.
    // The application menu stays set so its accelerators keep working. Glass mode has no caption,
    // so the menu bar auto-hides instead and Alt reveals it, keeping the menu out of the window's content.
-@@ -442,6 +468,11 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
+@@ -443,6 +469,11 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
  }
  
  async function main(): Promise<void> {
@@ -90,7 +90,7 @@ index 269b317..d9d962b 100644
    const manifest: unknown = JSON.parse(await readFile(join(app.getAppPath(), 'package.json'), 'utf8'))
    const defaultChannel = typeof manifest === 'object' && manifest !== null
      && 'dshDesktopUpdateChannel' in manifest && manifest.dshDesktopUpdateChannel === 'develop' ? 'develop' : 'stable'
-@@ -914,7 +945,7 @@ async function main(): Promise<void> {
+@@ -919,7 +950,7 @@ async function main(): Promise<void> {
        if (url.pathname === '/' || url.pathname === '/index.html' || url.pathname.startsWith('/assets/')
          || ['/favicon.svg', '/manifest.webmanifest'].includes(url.pathname)) {
          const root = join(resources.dsh, 'node_modules', '@deepseek-ai', 'dsh-web-frontend', 'dist')
@@ -99,7 +99,7 @@ index 269b317..d9d962b 100644
            ? serveWebDocument(request, root, glassDocument(glassTint()))
            : serveWebDocument(request, root)
        }
-@@ -1427,7 +1458,7 @@ async function main(): Promise<void> {
+@@ -1432,7 +1463,7 @@ async function main(): Promise<void> {
      const items = (): MenuItemConstructorOptions[] => {
        if (process.platform === 'win32') return windowsDevToolsShortcuts
        // The hidden Quit menu item registers Ctrl+Q for the custom Linux caption.
@@ -108,7 +108,7 @@ index 269b317..d9d962b 100644
        return [{
          label: darwin ? app.name : currentDesktopLocale().messages.application,
          submenu: [...applicationItems(), devToolsF12Shortcut],
-@@ -1503,7 +1534,7 @@ async function main(): Promise<void> {
+@@ -1508,7 +1539,7 @@ async function main(): Promise<void> {
        })
      })
    }
@@ -117,7 +117,7 @@ index 269b317..d9d962b 100644
      ipcMain.on(DESKTOP_IPC.windowsAppearance, (event, color: unknown, symbolColor: unknown) => {
        if (mainWindow === undefined || event.sender !== mainWindow.webContents
          || event.senderFrame !== mainWindow.webContents.mainFrame) return
-@@ -1512,8 +1543,10 @@ async function main(): Promise<void> {
+@@ -1517,8 +1548,10 @@ async function main(): Promise<void> {
        // Empty colors precede client stylesheet installation; only CSS color values cross IPC.
        const validColor = (value: unknown): value is string => typeof value === 'string'
          && /^(?:#[\da-f]{3,8}|rgba?\([\d.,%\s]+\))$/iu.test(value)
@@ -433,7 +433,7 @@ index 0000000..033f02d
 +  })
 +})
 diff --git a/apps/desktop/tests/main-startup.spec.ts b/apps/desktop/tests/main-startup.spec.ts
-index e8b36cb..a6cb590 100644
+index 76ac0b4..98d7fe8 100644
 --- a/apps/desktop/tests/main-startup.spec.ts
 +++ b/apps/desktop/tests/main-startup.spec.ts
 @@ -4,6 +4,7 @@ import type { DesktopNodeRuntime } from '../src/node-environment.ts'
@@ -907,7 +907,7 @@ index 2dc7438..29f4f44 100644
 +  })
  })
 diff --git a/tsconfig.client.json b/tsconfig.client.json
-index 5603ee5..3e7a64f 100644
+index 9cf1fd1..0d53880 100644
 --- a/tsconfig.client.json
 +++ b/tsconfig.client.json
 @@ -26,6 +26,7 @@

@@ -149,10 +149,10 @@ index 0000000..97512e7
 +  return tint > 100 ? null : tint
 +}
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index cdefdc4..269b317 100644
+index 4e05f72..beb26eb 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
-@@ -39,6 +39,8 @@ import { installMicrophonePermissions } from './microphone-permissions.ts'
+@@ -40,6 +40,8 @@ import { installMicrophonePermissions } from './microphone-permissions.ts'
  import { DesktopBackendController } from './backend-controller.ts'
  import { DESKTOP_IPC, SCHEME, assertDesktopSender, type DesktopUpdateState } from './ipc.ts'
  import { readDeviceInfo } from './device-info.ts'
@@ -161,7 +161,7 @@ index cdefdc4..269b317 100644
  import { desktopUpdateReadyConfirmation, desktopUpdateWarning, formatDesktopMessage, resolveDesktopLocale, resolveDesktopStartupLocale } from './locale.ts'
  import type { DesktopMessages } from './locale.ts'
  import { claimDesktopSingleInstance } from './single-instance.ts'
-@@ -296,12 +298,19 @@ function platformLoginUrl(authorizeUrl: string): string {
+@@ -297,12 +299,19 @@ function platformLoginUrl(authorizeUrl: string): string {
  }
  
  function createWindow(preload: string, show = false, primary = false): BrowserWindow {
@@ -181,7 +181,7 @@ index cdefdc4..269b317 100644
      ...(process.platform === 'win32' && primary ? {
        backgroundColor: chromeFallbackFill(),
        titleBarStyle: 'hidden' as const,
-@@ -330,11 +339,16 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
+@@ -331,11 +340,16 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
        webSecurity: true,
        webviewTag: primary,
        devTools: true,
@@ -200,7 +200,7 @@ index cdefdc4..269b317 100644
    window.webContents.setWindowOpenHandler(({ url }) => {
      if (['http:', 'https:'].includes(new URL(url).protocol)) void shell.openExternal(url)
      return { action: 'deny' }
-@@ -899,7 +913,10 @@ async function main(): Promise<void> {
+@@ -904,7 +918,10 @@ async function main(): Promise<void> {
      if (url.hostname === 'app') {
        if (url.pathname === '/' || url.pathname === '/index.html' || url.pathname.startsWith('/assets/')
          || ['/favicon.svg', '/manifest.webmanifest'].includes(url.pathname)) {
@@ -212,7 +212,7 @@ index cdefdc4..269b317 100644
        }
        if (backend.host === undefined || hostUrl === undefined || hostCookie === undefined) {
          return Promise.resolve(new Response(null, { status: 503 }))
-@@ -1410,7 +1427,7 @@ async function main(): Promise<void> {
+@@ -1415,7 +1432,7 @@ async function main(): Promise<void> {
      const items = (): MenuItemConstructorOptions[] => {
        if (process.platform === 'win32') return windowsDevToolsShortcuts
        // The hidden Quit menu item registers Ctrl+Q for the custom Linux caption.
@@ -368,7 +368,7 @@ index 0000000..cd8d2df
 +  })
 +})
 diff --git a/apps/desktop/tests/main-startup.spec.ts b/apps/desktop/tests/main-startup.spec.ts
-index fc1cc9b..e8b36cb 100644
+index 101f2ce..76ac0b4 100644
 --- a/apps/desktop/tests/main-startup.spec.ts
 +++ b/apps/desktop/tests/main-startup.spec.ts
 @@ -3,6 +3,8 @@ import type { DesktopHostProcessOptions } from '../src/host-process.ts'
@@ -379,7 +379,7 @@ index fc1cc9b..e8b36cb 100644
 +import { glassDocument } from '../src/glass-document.ts'
  import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
  import type { IpcMainInvokeEvent } from 'electron'
- import { join } from 'node:path'
+ import { join, win32 } from 'node:path'
 @@ -151,7 +153,8 @@ const harness = await vi.hoisted(async () => {
      }
      static getAllWindows() { return windows.filter(window => !window.destroyed) }
@@ -652,7 +652,7 @@ index 1261004..9c29c8e 100644
    min-width: 0;
    max-width: 100%;
 diff --git a/packages/client/ui-schedule/src/client/TaskManagerPage.module.css b/packages/client/ui-schedule/src/client/TaskManagerPage.module.css
-index 2a38804..7dd70f8 100644
+index 2fbaaab..52428eb 100644
 --- a/packages/client/ui-schedule/src/client/TaskManagerPage.module.css
 +++ b/packages/client/ui-schedule/src/client/TaskManagerPage.module.css
 @@ -72,6 +72,12 @@

@@ -38,10 +38,10 @@ index ad60996..607e31f 100644
    if (platform !== 'win32') chmodSync(command, 0o755)
  }
 diff --git a/apps/desktop/scripts/prepare-runtime.ts b/apps/desktop/scripts/prepare-runtime.ts
-index e3a486c..c32f741 100644
+index 2bec0b9..12dd02c 100644
 --- a/apps/desktop/scripts/prepare-runtime.ts
 +++ b/apps/desktop/scripts/prepare-runtime.ts
-@@ -48,7 +48,7 @@ function prepareCli({ platform, arch }: DesktopTarget): void {
+@@ -59,7 +59,7 @@ function prepareCli({ platform, arch }: DesktopTarget): void {
      prepareCommandLink(cli, arch, minimumVersion)
    }
    cpSync(join(import.meta.dirname, '..', 'lib', 'command-manager-entry.js'), join(cli, 'command-manager.js'))
@@ -131,10 +131,10 @@ index 9204485..5f1d8f9 100644
        : { destination: '/usr/local/bin/dsh', launcher: join(resources, 'runtime', 'cli', 'bin', 'dsh'),
          linkHelper: join(resources, 'runtime', 'cli', 'link-entry') }
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index d9d962b..770623c 100644
+index 90d8da7..6dc8907 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
-@@ -1433,7 +1433,7 @@ async function main(): Promise<void> {
+@@ -1438,7 +1438,7 @@ async function main(): Promise<void> {
      { type: 'separator' },
      { label: currentDesktopLocale().messages.checkUpdatesMenu, click: () => { void openUpdatePrompt(true) } },
      ...process.platform === 'darwin' || process.platform === 'win32'
@@ -357,7 +357,7 @@ index 5793367..afab239 100644
 +  })
 +})
 diff --git a/apps/desktop/tests/main-startup.spec.ts b/apps/desktop/tests/main-startup.spec.ts
-index a6cb590..e38c2ec 100644
+index 98d7fe8..0148f43 100644
 --- a/apps/desktop/tests/main-startup.spec.ts
 +++ b/apps/desktop/tests/main-startup.spec.ts
 @@ -940,7 +940,7 @@ describe('desktop main startup', () => {
@@ -379,10 +379,27 @@ index a6cb590..e38c2ec 100644
      ])
      expect(harness.popup.mock.lastCall![0]).toMatchObject({ window, x: 48, y: 34 })
 diff --git a/apps/desktop/tests/runtime-preparation.spec.ts b/apps/desktop/tests/runtime-preparation.spec.ts
-index f7332ec..f0dc24f 100644
+index f5c35b5..71c1f13 100644
 --- a/apps/desktop/tests/runtime-preparation.spec.ts
 +++ b/apps/desktop/tests/runtime-preparation.spec.ts
-@@ -89,7 +89,8 @@ it.each(['mac-arm64', 'mac-x64', 'win-x64', 'win-arm64', 'linux-x64'] as const)(
+@@ -15,7 +15,7 @@ const state = vi.hoisted(() => ({
+   failure: undefined as 'electron' | 'primary' | 'cli' | undefined,
+   preparePrimary: vi.fn(),
+   patchElectron: vi.fn(),
+-  execFile: vi.fn((file: string) => file === '/usr/libexec/PlistBuddy' ? '12.0\n' : '24.18.1\n'),
++  execFile: vi.fn((file: string): string => file === '/usr/libexec/PlistBuddy' ? '12.0\n' : '24.18.1\n'),
+   extractElectron: vi.fn(),
+   commandLink: vi.fn(),
+ }))
+@@ -87,6 +87,7 @@ it.each(['mac-arm64', 'mac-x64', 'win-x64', 'win-arm64', 'linux-x64'] as const)(
+   state.target = target
+   const { platform, arch } = desktopTargetPlatform(target)
+   const windows = platform === 'win32'
++  if (platform === 'linux') state.execFile.mockReturnValueOnce('24.18.1\n').mockReturnValueOnce('24.17.0\n')
+   if (windows) process.argv.push('--defer-primary-runtime-smoke')
+   const runtime = join(state.root, 'runtime')
+   mkdirSync(join(runtime, 'pnpm'), { recursive: true })
+@@ -96,9 +97,10 @@ it.each(['mac-arm64', 'mac-x64', 'win-x64', 'win-arm64', 'linux-x64'] as const)(
    expect(existsSync(join(runtime, 'bin', 'node'))).toBe(true)
    expect(existsSync(join(runtime, 'cli', 'bin', windows ? 'dsh.cmd' : 'dsh'))).toBe(true)
    expect(readFileSync(join(runtime, 'cli', 'command-manager.js'), 'utf8')).toBe('command manager fixture')
@@ -390,5 +407,23 @@ index f7332ec..f0dc24f 100644
 +  // The PowerShell path helper is macOS/Windows only; the Linux launcher ships none.
 +  expect(existsSync(join(runtime, 'cli', 'command-path.ps1'))).toBe(target !== 'linux-x64')
    expect(JSON.parse(readFileSync(join(runtime, 'versions.json'), 'utf8'))).toEqual({
-     schemaVersion: 1, node: '24.18.1', pnpm: '11.7.0',
+-    schemaVersion: 1, node: '24.18.1', pnpm: '11.7.0',
++    schemaVersion: 1, node: platform === 'linux' ? '24.17.0' : '24.18.1', pnpm: '11.7.0',
    })
+   const electron = join(state.root, 'electron')
+   if (target === 'win-arm64') expect(state.patchElectron).not.toHaveBeenCalled()
+@@ -110,8 +112,13 @@ it.each(['mac-arm64', 'mac-x64', 'win-x64', 'win-arm64', 'linux-x64'] as const)(
+     const bundle = join(electron, 'Electron.app')
+     expect(state.execFile).toHaveBeenNthCalledWith(1, '/usr/bin/codesign', ['--force', '--deep', '--sign', '-', bundle], expect.anything())
+     expect(state.execFile).toHaveBeenNthCalledWith(2, join(bundle, 'Contents', 'MacOS', 'Electron'), ['-p', 'process.versions.node'], expect.anything())
++  } else if (platform === 'linux') {
++    const node = join(runtime, 'primary-runtime', 'dependencies', 'node', 'bin', 'node')
++    expect(state.execFile).toHaveBeenCalledTimes(2)
++    expect(state.execFile).toHaveBeenNthCalledWith(1, join(electron, 'electron'), ['-p', 'process.versions.node'], expect.anything())
++    expect(state.execFile).toHaveBeenNthCalledWith(2, node, ['-p', 'process.versions.node'], { encoding: 'utf8' })
+   } else {
+-    const probe = windows ? createRequire(import.meta.url)('electron') as string : join(electron, 'electron')
++    const probe = createRequire(import.meta.url)('electron') as string
+     expect(state.execFile).toHaveBeenCalledExactlyOnceWith(probe, ['-p', 'process.versions.node'], expect.anything())
+   }
+   expect(state.preparePrimary).toHaveBeenCalledWith({ deferSmoke: windows })
