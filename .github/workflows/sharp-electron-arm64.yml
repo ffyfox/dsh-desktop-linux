@@ -1,0 +1,71 @@
+name: sharp-electron-arm64
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  experiment:
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: photostructure/sharp-electron
+          ref: b867eb5126d71ae5f364b5e4964708808942c864 # v0.35.5-ps.1
+          path: sharp-electron
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.22.3'
+          package-manager-cache: false
+
+      - name: 准备 DSH 0.4.1-alpha.1 对应的 Electron 和 npm 对照组
+        working-directory: ${{ runner.temp }}
+        run: |
+          test "$(uname -m)" = aarch64
+          test "$(node -p process.arch)" = arm64
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+            libgtk-3-0t64 libasound2t64 libnss3 libxtst6 libgbm1 libdrm2
+          dpkg-query -W libglib2.0-0t64
+          mkdir experiment
+          cd experiment
+          curl -fsSL --retry 3 --max-time 180 -o electron.zip \
+            https://github.com/electron/electron/releases/download/v44.11.5/electron-v44.11.5-linux-arm64.zip
+          echo '0bf637f2cecbd000a158d25b956b7982e30fd720a7537084f024a1a367f6cb11  electron.zip' | sha256sum -c -
+          unzip -q electron.zip -d electron
+          ELECTRON_RUN_AS_NODE=1 electron/electron -p 'process.versions'
+          npm install --prefix stock --ignore-scripts --include=optional --no-fund --no-audit \
+            sharp@0.35.5 @img/sharp-linux-arm64@0.35.5 @img/sharp-libvips-linux-arm64@1.3.4 \
+            exif-reader@2.0.3 icc@4.0.0 yauzl@3.4.0 semver@7.8.5
+
+      - name: 原生编译完整 libvips 和 sharp
+        working-directory: sharp-electron
+        run: |
+          # 仅在临时检出中调整平台名。sharp-libvips 的构建目标和压缩包名多一个 v8。
+          sed -i 's/linux-x64/linux-arm64/g' scripts/{build-libvips.sh,build-sharp.sh,sharp-build.Dockerfile,emit-dist.sh}
+          sed -i -e 's|^\./build\.sh linux-arm64$|./build.sh linux-arm64v8|' \
+                 -e 's/sharp-libvips-linux-arm64\.tar\.gz/sharp-libvips-linux-arm64v8.tar.gz/g' scripts/build-libvips.sh
+          ./scripts/build-libvips.sh
+          ./scripts/build-sharp.sh
+          ./scripts/emit-dist.sh
+
+      - name: 核验最终二进制并对照运行 Node 单测和 Electron 探针
+        run: bash scripts/ci/sharp-electron-arm64.sh "$PWD/sharp-electron" "$RUNNER_TEMP/experiment"
+
+      - name: 仅保留测试日志和校验信息
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sharp-electron-arm64-logs
+          path: ${{ runner.temp }}/experiment/logs/
+          if-no-files-found: warn
+          retention-days: 7
