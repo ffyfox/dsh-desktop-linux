@@ -39,3 +39,8 @@ jobs:
 
       - name: 双路线补丁一致性与上游源码包校验
         run: ./scripts/check-static.sh --upstream-only
+
+  # 实验工作流只在分支上，借用默认分支已有的手动入口。
+  sharp-electron-arm64:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/ci/sharp-electron-arm64'
+    uses: ./.github/workflows/sharp-electron-arm64.yml
