@@ -12,6 +12,7 @@ mkdir logs
 out="$src/out/linux-arm64"
 addon=sharp-linux-arm64-0.35.5.node
 lib=libvips-cpp.so.8.18.7
+(cd "$out" && sha256sum "$addon" "$lib") > logs/candidate.sha256
 sha256sum "$out/$addon" "$out/$lib" stock/node_modules/@img/sharp-linux-arm64/lib/"$addon" \
   stock/node_modules/@img/sharp-libvips-linux-arm64/lib/"$lib" | tee logs/sha256.txt
 for file in "$out/$addon" "$out/$lib"; do

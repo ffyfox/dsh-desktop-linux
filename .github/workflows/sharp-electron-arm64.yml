@@ -54,6 +54,10 @@ jobs:
           sed -i 's/linux-x64/linux-arm64/g' scripts/{build-libvips.sh,build-sharp.sh,sharp-build.Dockerfile,emit-dist.sh}
           sed -i -e 's|^\./build\.sh linux-arm64$|./build.sh linux-arm64v8|' \
                  -e 's/sharp-libvips-linux-arm64\.tar\.gz/sharp-libvips-linux-arm64v8.tar.gz/g' scripts/build-libvips.sh
+          # 在构建容器退出前，留存实际使用的依赖源码及许可材料。
+          ./scripts/fetch-sources.sh
+          cp ../scripts/ci/sharp-libvips-inputs.sh .work/sharp-libvips/build/
+          sed -i 's|/packaging/build/posix.sh|bash /packaging/build/sharp-libvips-inputs.sh /packaging|' .work/sharp-libvips/build.sh
           ./scripts/build-libvips.sh
           ./scripts/build-sharp.sh
           ./scripts/emit-dist.sh
@@ -61,7 +65,20 @@ jobs:
       - name: 核验最终二进制并对照运行 Node 单测和 Electron 探针
         run: bash scripts/ci/sharp-electron-arm64.sh "$PWD/sharp-electron" "$RUNNER_TEMP/experiment"
 
-      - name: 仅保留测试日志和校验信息
+      - name: 归档测试通过的原生库、对应源码和许可材料
+        run: |
+          cp /usr/share/common-licenses/{GPL-3,LGPL-3} "$RUNNER_TEMP/experiment/"
+          bash scripts/ci/sharp-archive.sh "$PWD/sharp-electron" "$RUNNER_TEMP/experiment"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sharp-electron-arm64-experiment
+          path: ${{ runner.temp }}/experiment/archive/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+      - name: 无论成败均保留测试日志和校验信息
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
