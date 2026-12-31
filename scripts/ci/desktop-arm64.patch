@@ -1,0 +1,31 @@
+diff --git a/apps/desktop/scripts/electron-builder-config.mjs b/apps/desktop/scripts/electron-builder-config.mjs
+--- a/apps/desktop/scripts/electron-builder-config.mjs
++++ b/apps/desktop/scripts/electron-builder-config.mjs
+@@ -82,3 +82,3 @@
+   const receiverBase = `lib/native/${resolvedPlatform}-${resolvedArch}/frame-forwarding`
+-  const unpack = [`${receiverBase}.json`, '**/*.{node,dylib,dll,so,exe}', '**/*.so.*', '**/spawn-helper', '**/@deepseek-ai/node-addon-system-linux-x64/bin/landlock-run', '**/@vscode/ripgrep-*/bin/rg',
++  const unpack = [`${receiverBase}.json`, '**/*.{node,dylib,dll,so,exe}', '**/*.so.*', '**/spawn-helper', `**/@deepseek-ai/node-addon-system-linux-${resolvedArch}/bin/landlock-run`, '**/@vscode/ripgrep-*/bin/rg',
+     `**/node_modules/@deepseek-ai/libreoffice-kit-${resolvedPlatform}-${resolvedArch}/**/*`,
+@@ -135,4 +135,3 @@
+     directories: { output: output.directory },
+-    // The standalone Linux Host uses Node, which needs a real resources/app/dsh directory.
+-    asar: resolvedPlatform !== 'linux',
++    asar: true,
+     electronDist: buildPaths.electron,
+diff --git a/apps/desktop/scripts/prepare-dsh.ts b/apps/desktop/scripts/prepare-dsh.ts
+--- a/apps/desktop/scripts/prepare-dsh.ts
++++ b/apps/desktop/scripts/prepare-dsh.ts
+@@ -163,3 +163,13 @@
+         filter: source => desktopRuntimeFileExclusion(relative(modules, source), target, officeEngine) === undefined,
+       })
++      if (targetName === 'linux-arm64') {
++        const source = process.env.DSH_ARM64_SHARP_DIR
++        if (!source) throw new Error('Missing experimental sharp binaries')
++        const img = join(DSH_OUTPUT_ROOT, 'node_modules', '@img')
++        const lib = join(img, 'sharp-linux-arm64', 'lib')
++        rmSync(join(img, 'sharp-libvips-linux-arm64'), { recursive: true })
++        for (const file of ['sharp-linux-arm64-0.35.5.node', 'libvips-cpp.so.8.18.7']) {
++          copyFileSync(join(source, file), join(lib, file))
++        }
++      }
+       if (targetName === 'linux-x64') {

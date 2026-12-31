@@ -1,0 +1,68 @@
+name: desktop-arm64
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  desktop:
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 90
+    env:
+      DSH_TELEMETRY_DISABLED: '1'
+      DSH_GATE_CONCURRENCY: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: 获取上次通过原生测试的 sharp 归档
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(uname -m)" = aarch64
+          timeout 5m gh run download 52986810796 -R "$GITHUB_REPOSITORY" \
+            --name sharp-electron-arm64-experiment --dir "$RUNNER_TEMP/candidate"
+
+      - name: 获取打包基线，在临时检出里恢复上游 Electron Host
+        id: prepare
+        run: |
+          ./scripts/fetch-upstream.sh
+          bash scripts/ci/desktop-arm64-prepare.sh "$RUNNER_TEMP/candidate"
+          version="$(python3 -B scripts/ci/build.py pnpm)"
+          echo "pnpm=$version" >> "$GITHUB_OUTPUT"
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: ${{ steps.prepare.outputs.pnpm }}
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.22.3'
+          package-manager-cache: false
+
+      - name: 安装桌面依赖和隔离测试用的插件
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends xvfb xauth libnotify4 \
+            libgtk-3-0t64 libasound2t64 libnss3 libxtst6 libgbm1 libdrm2
+          pnpm --dir upstream install --frozen-lockfile
+          npm install --prefix "$RUNNER_TEMP/plugins" --ignore-scripts --no-audit --no-fund dshmarket@1.89.3
+
+      - name: 构建 arm64 目录并运行上游打包前后检查（含 Office 和离线插件）
+        env:
+          DSH_ARM64_SHARP_DIR: ${{ runner.temp }}/candidate/linux-arm64
+          DSH_DESKTOP_LINUX_HOME: ${{ runner.temp }}/dsh-build
+        run: ./scripts/build.sh --dir
+
+      - name: 验证实际桌面 Host、原生库、插件及 CLI
+        run: |
+          app="$PWD/upstream/apps/desktop/.desktop-build/targets/linux-arm64/unsigned-artifacts/linux-arm64-unpacked"
+          for lib in "$RUNNER_TEMP"/candidate/linux-arm64/*; do
+            cmp "$lib" "$app/resources/app.asar.unpacked/dsh/node_modules/@img/sharp-linux-arm64/lib/${lib##*/}"
+          done
+          timeout -k 5s 150s xvfb-run -a node --experimental-transform-types \
+            scripts/ci/desktop-arm64.mjs "$app" "$RUNNER_TEMP/plugins/node_modules"

@@ -6,6 +6,12 @@ on:
   push:
     branches: [master]
   workflow_dispatch:
+    inputs:
+      experiment:
+        description: arm64 实验（仅 ci/sharp-electron-arm64 分支）
+        type: choice
+        options: [sharp, desktop]
+        default: sharp
 
 permissions:
   contents: read
@@ -42,5 +48,12 @@ jobs:
 
   # 实验工作流只在分支上，借用默认分支已有的手动入口。
   sharp-electron-arm64:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/ci/sharp-electron-arm64'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/ci/sharp-electron-arm64' && inputs.experiment == 'sharp'
     uses: ./.github/workflows/sharp-electron-arm64.yml
+
+  desktop-arm64:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/ci/sharp-electron-arm64' && inputs.experiment == 'desktop'
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/desktop-arm64.yml
