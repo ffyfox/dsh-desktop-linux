@@ -8,9 +8,9 @@ on:
   workflow_dispatch:
     inputs:
       experiment:
-        description: arm64 实验（仅 ci/sharp-electron-arm64 分支）
+        description: 仅限 ci/sharp-electron-arm64 分支（sharp 编译库，desktop 测自编版，desktop-ollm 测 ollm 预编译版 0.35.6）
         type: choice
-        options: [sharp, desktop]
+        options: [sharp, desktop, desktop-ollm]
         default: sharp
 
 permissions:
@@ -52,8 +52,10 @@ jobs:
     uses: ./.github/workflows/sharp-electron-arm64.yml
 
   desktop-arm64:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/ci/sharp-electron-arm64' && inputs.experiment == 'desktop'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/ci/sharp-electron-arm64' && (inputs.experiment == 'desktop' || inputs.experiment == 'desktop-ollm')
     permissions:
       contents: read
       actions: read
     uses: ./.github/workflows/desktop-arm64.yml
+    with:
+      experiment: ${{ inputs.experiment }}

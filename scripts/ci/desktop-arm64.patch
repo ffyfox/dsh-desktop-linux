@@ -15,10 +15,34 @@ diff --git a/apps/desktop/scripts/electron-builder-config.mjs b/apps/desktop/scr
 diff --git a/apps/desktop/scripts/prepare-dsh.ts b/apps/desktop/scripts/prepare-dsh.ts
 --- a/apps/desktop/scripts/prepare-dsh.ts
 +++ b/apps/desktop/scripts/prepare-dsh.ts
-@@ -163,3 +163,13 @@
+@@ -163,3 +163,37 @@
          filter: source => desktopRuntimeFileExclusion(relative(modules, source), target, officeEngine) === undefined,
        })
-+      if (targetName === 'linux-arm64') {
++      if (targetName === 'linux-arm64' && process.env.DSH_ARM64_EXPERIMENT === 'desktop-ollm') {
++        // 只替换临时桌面产物。sharp 按 @img 路径解析原生包，和 npm 的别名安装布局一致。
++        for (const artifact of [
++          {
++            name: 'sharp', version: '0.35.6',
++            url: 'https://registry.npmjs.org/sharp/-/sharp-0.35.6.tgz',
++            integrity: 'sha512-6MTx2/BiKtKIqmYG49Rovjaw9pSk/CM8w4Dy6gMCPFKw+ZpK/icwIJQnEGlkIzCR+HS4arUBzxNM6sE9CgNyeA==',
++          },
++          {
++            name: '@img-custom/sharp-linux-arm64', version: '0.35.6-glib.2',
++            url: 'https://registry.npmjs.org/@img-custom/sharp-linux-arm64/-/sharp-linux-arm64-0.35.6-glib.2.tgz',
++            integrity: 'sha512-LEJ+XIHSMvZ2hwZ9QdglmH9N6k+imdzLEYCsBzr1R833j2Ocw/iOOwYtR4qRsS+qs9dhCo90EDKffmWhIl105g==',
++          },
++          {
++            name: '@img-custom/sharp-libvips-linux-arm64', version: '1.3.5-glib.1',
++            url: 'https://registry.npmjs.org/@img-custom/sharp-libvips-linux-arm64/-/sharp-libvips-linux-arm64-1.3.5-glib.1.tgz',
++            integrity: 'sha512-G/8jaaZVtwlYhjWg23AIgh4LJm6kSUlrhZXjb49e6hRS3dHG0LnELNfOUY7aIXs2wvF6Swm8lCpXzTXLWnMdRA==',
++          },
++        ]) {
++          const name = artifact.name.replace('@img-custom/', '@img/')
++          const destination = join(DSH_OUTPUT_ROOT, 'node_modules', name)
++          rmSync(destination, { recursive: true, force: true })
++          await downloadRuntimeNpmPackage(artifact, destination, BUILD_PATHS.downloads)
++        }
++      } else if (targetName === 'linux-arm64') {
 +        const source = process.env.DSH_ARM64_SHARP_DIR
 +        if (!source) throw new Error('Missing experimental sharp binaries')
 +        const img = join(DSH_OUTPUT_ROOT, 'node_modules', '@img')

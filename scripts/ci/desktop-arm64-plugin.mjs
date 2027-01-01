@@ -19,16 +19,32 @@ export async function apply() {
 
     const require = createRequire(join(resourcesPath, 'app.asar/dsh/package.json'))
     const sharp = require('sharp')
+    const ollm = process.env.DSH_ARM64_EXPERIMENT === 'desktop-ollm'
+    report.sharp = sharp.versions.sharp
+    report.vips = sharp.versions.vips
+    assert.equal(report.sharp, ollm ? '0.35.6' : '0.35.5')
+    assert.equal(report.vips, ollm ? '8.18.8' : '8.18.7')
     const rgb = Buffer.alloc(24 * 12 * 3, 48)
     const png = await sharp(rgb, { raw: { width: 24, height: 12, channels: 3 } }).png().toBuffer()
     assert.deepEqual(await sharp(png).raw().toBuffer(), rgb)
     const jpeg = await sharp(png).resize(8, 4).jpeg().toBuffer()
     const { width, height } = await sharp(jpeg).metadata()
     assert.deepEqual([width, height], [8, 4])
-    const lib = join(resourcesPath, 'app.asar.unpacked/dsh/node_modules/@img', `sharp-linux-${arch}/lib`)
+    // 旧版 ollm 的 PNG/JPEG 能通过，但在旧系统上渲染 SVG 会因缺少 g_memdup2 退出。
+    const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="84" height="48"><rect width="84" height="48" fill="yellow"/><text x="8" y="25">DSH</text></svg>')
+    const rendered = await sharp(svg).removeAlpha().raw().toBuffer()
+    assert.equal(rendered.length, 84 * 48 * 3)
+    assert.deepEqual([...rendered.subarray(0, 3)], [255, 255, 0])
+
+    const img = join(resourcesPath, 'app.asar.unpacked/dsh/node_modules/@img')
+    const addon = join(img, `sharp-linux-${arch}/lib`)
+    const lib = ollm ? join(img, `sharp-libvips-linux-${arch}/lib`) : addon
     const maps = readFileSync('/proc/self/maps', 'utf8')
-    for (const file of [`sharp-linux-${arch}-0.35.5.node`, 'libvips-cpp.so.8.18.7']) {
-      assert.ok(maps.includes(' ' + join(lib, file) + '\n'), `Host 未加载 ${file}`)
+    for (const file of [
+      join(addon, `sharp-linux-${arch}-${ollm ? '0.35.6-glib.2' : '0.35.5'}.node`),
+      join(lib, `libvips-cpp.so.${report.vips}`),
+    ]) {
+      assert.ok(maps.includes(' ' + file + '\n'), `Host 未加载 ${file}`)
     }
 
     const landlock = require('@deepseek-ai/node-addon-system/landlock-run')

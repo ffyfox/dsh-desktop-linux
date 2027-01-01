@@ -2,6 +2,10 @@ name: desktop-arm64
 
 on:
   workflow_call:
+    inputs:
+      experiment:
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -12,6 +16,7 @@ jobs:
     runs-on: ubuntu-26.04-arm
     timeout-minutes: 90
     env:
+      DSH_ARM64_EXPERIMENT: ${{ inputs.experiment }}
       DSH_TELEMETRY_DISABLED: '1'
       DSH_GATE_CONCURRENCY: '1'
     steps:
@@ -20,16 +25,17 @@ jobs:
           persist-credentials: false
 
       - name: 获取上次通过原生测试的 sharp 归档
+        if: inputs.experiment == 'desktop'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          test "$(uname -m)" = aarch64
           timeout 5m gh run download 52986810796 -R "$GITHUB_REPOSITORY" \
             --name sharp-electron-arm64-experiment --dir "$RUNNER_TEMP/candidate"
 
       - name: 获取打包基线，在临时检出里恢复上游 Electron Host
         id: prepare
         run: |
+          test "$(uname -m)" = aarch64
           ./scripts/fetch-upstream.sh
           bash scripts/ci/desktop-arm64-prepare.sh "$RUNNER_TEMP/candidate"
           version="$(python3 -B scripts/ci/build.py pnpm)"
@@ -61,8 +67,18 @@ jobs:
       - name: 验证实际桌面 Host、原生库、插件及 CLI
         run: |
           app="$PWD/upstream/apps/desktop/.desktop-build/targets/linux-arm64/unsigned-artifacts/linux-arm64-unpacked"
-          for lib in "$RUNNER_TEMP"/candidate/linux-arm64/*; do
-            cmp "$lib" "$app/resources/app.asar.unpacked/dsh/node_modules/@img/sharp-linux-arm64/lib/${lib##*/}"
-          done
+          img="$app/resources/app.asar.unpacked/dsh/node_modules/@img"
+          if [[ "$DSH_ARM64_EXPERIMENT" == desktop-ollm ]]; then
+            # 用本地 ARM64 实验记录的 SHA-256 核对打包后的两个原生文件。
+            (cd "$img" && sha256sum -c - <<'EOF'
+          4393b13e0af0d1fd904285076193a3bc2fafec8651204448affc9bfe3073cbca  sharp-linux-arm64/lib/sharp-linux-arm64-0.35.6-glib.2.node
+          400a02052b9f6e824e7b5806d460c90e1f56a8565acfe9510f479285b9ae9644  sharp-libvips-linux-arm64/lib/libvips-cpp.so.8.18.8
+          EOF
+            )
+          else
+            for lib in "$RUNNER_TEMP"/candidate/linux-arm64/*; do
+              cmp "$lib" "$img/sharp-linux-arm64/lib/${lib##*/}"
+            done
+          fi
           timeout -k 5s 150s xvfb-run -a node --experimental-transform-types \
             scripts/ci/desktop-arm64.mjs "$app" "$RUNNER_TEMP/plugins/node_modules"
