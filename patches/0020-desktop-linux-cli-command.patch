@@ -1,47 +1,8 @@
-diff --git a/apps/desktop/cli/dsh-linux b/apps/desktop/cli/dsh-linux
-new file mode 100644
-index 0000000..c1daac4
---- /dev/null
-+++ b/apps/desktop/cli/dsh-linux
-@@ -0,0 +1,15 @@
-+#!/bin/sh
-+# Run the installed CLI without changing the invoking shell or working directory.
-+set -e
-+launcher=$0
-+while [ -L "$launcher" ]; do
-+  directory=$(CDPATH= cd -- "$(dirname -- "$launcher")" && pwd -P)
-+  target=$(readlink "$launcher")
-+  case "$target" in
-+    /*) launcher=$target ;;
-+    *) launcher=$directory/$target ;;
-+  esac
-+done
-+resources=$(CDPATH= cd -- "$(dirname -- "$launcher")/../../.." && pwd -P)
-+unset ELECTRON_RUN_AS_NODE
-+exec "$resources/runtime/primary-runtime/dependencies/node/bin/node" --expose-internals "$resources/app/dsh/node_modules/@deepseek-ai/dsh-desktop-host/lib/cli.js" "$@"
-diff --git a/apps/desktop/scripts/prepare-cli.ts b/apps/desktop/scripts/prepare-cli.ts
-index ad60996..607e31f 100644
---- a/apps/desktop/scripts/prepare-cli.ts
-+++ b/apps/desktop/scripts/prepare-cli.ts
-@@ -9,9 +9,10 @@ import { join } from 'node:path'
-  * @param platform - Target Desktop operating system.
-  */
- export function prepareDesktopCli(destination: string, platform: 'darwin' | 'win32' | 'linux'): void {
--  const name = platform === 'win32' ? 'dsh.cmd' : 'dsh'
--  const command = join(destination, 'bin', name)
-+  const sourceName = platform === 'win32' ? 'dsh.cmd' : platform === 'linux' ? 'dsh-linux' : 'dsh'
-+  const targetName = platform === 'win32' ? 'dsh.cmd' : 'dsh'
-+  const command = join(destination, 'bin', targetName)
-   mkdirSync(join(destination, 'bin'), { recursive: true })
--  copyFileSync(join(import.meta.dirname, '..', 'cli', name), command)
-+  copyFileSync(join(import.meta.dirname, '..', 'cli', sourceName), command)
-   if (platform !== 'win32') chmodSync(command, 0o755)
- }
 diff --git a/apps/desktop/scripts/prepare-runtime.ts b/apps/desktop/scripts/prepare-runtime.ts
-index 2bec0b9..12dd02c 100644
+index cd3df0e..5b657a2 100644
 --- a/apps/desktop/scripts/prepare-runtime.ts
 +++ b/apps/desktop/scripts/prepare-runtime.ts
-@@ -59,7 +59,7 @@ function prepareCli({ platform, arch }: DesktopTarget): void {
+@@ -58,7 +58,7 @@ function prepareCli({ platform, arch }: DesktopTarget): void {
      prepareCommandLink(cli, arch, minimumVersion)
    }
    cpSync(join(import.meta.dirname, '..', 'lib', 'command-manager-entry.js'), join(cli, 'command-manager.js'))
@@ -131,10 +92,10 @@ index 9204485..5f1d8f9 100644
        : { destination: '/usr/local/bin/dsh', launcher: join(resources, 'runtime', 'cli', 'bin', 'dsh'),
          linkHelper: join(resources, 'runtime', 'cli', 'link-entry') }
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index b08db45..d212301 100644
+index 1c6686d..afd13a3 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
-@@ -1440,7 +1440,7 @@ async function main(): Promise<void> {
+@@ -1428,7 +1428,7 @@ async function main(): Promise<void> {
      { type: 'separator' },
      { label: currentDesktopLocale().messages.checkUpdatesMenu, click: () => { void openUpdatePrompt(true) } },
      ...process.platform === 'darwin' || process.platform === 'win32'
@@ -143,126 +104,6 @@ index b08db45..d212301 100644
        ? [{ label: currentDesktopLocale().messages.cliCommandMenu, click: () => { void commandManager.show() } }] : [],
      { type: 'separator' },
      ...development ? [
-diff --git a/apps/desktop/tests/cli-launcher.spec.ts b/apps/desktop/tests/cli-launcher.spec.ts
-index 0099287..86d5329 100644
---- a/apps/desktop/tests/cli-launcher.spec.ts
-+++ b/apps/desktop/tests/cli-launcher.spec.ts
-@@ -25,12 +25,19 @@ function fixture() {
-   const resources = join(application, ...platform === 'darwin' ? ['Contents', 'Resources'] : ['resources'])
-   const cli = join(resources, 'runtime', 'cli')
-   prepareDesktopCli(cli, platform)
--  const executablePath = { darwin: ['Contents', 'MacOS', 'DeepSeek Harness'], linux: ['deepseek-harness'], win32: ['DeepSeek Harness.exe'] }[platform]
--  const electron = join(application, ...executablePath)
--  mkdirSync(dirname(electron), { recursive: true })
--  if (platform === 'win32') copyFileSync(process.execPath, electron)
--  else symlinkSync(process.execPath, electron)
--  const entry = join(resources, 'app.asar', 'dsh', 'node_modules', '@deepseek-ai', 'dsh-desktop-host', 'lib', 'cli.js')
-+  if (platform === 'linux') {
-+    // The Linux launcher reaches the Host through the primary runtime's standalone Node.
-+    const node = join(resources, 'runtime', 'primary-runtime', 'dependencies', 'node', 'bin', 'node')
-+    mkdirSync(dirname(node), { recursive: true })
-+    symlinkSync(process.execPath, node)
-+  } else {
-+    const executablePath = { darwin: ['Contents', 'MacOS', 'DeepSeek Harness'], win32: ['DeepSeek Harness.exe'] }[platform]
-+    const electron = join(application, ...executablePath)
-+    mkdirSync(dirname(electron), { recursive: true })
-+    if (platform === 'win32') copyFileSync(process.execPath, electron)
-+    else symlinkSync(process.execPath, electron)
-+  }
-+  const entry = join(resources, platform === 'linux' ? 'app' : 'app.asar', 'dsh', 'node_modules', '@deepseek-ai', 'dsh-desktop-host', 'lib', 'cli.js')
-   mkdirSync(dirname(entry), { recursive: true })
-   writeFileSync(join(dirname(entry), 'package.json'), '{"type":"module"}\n')
-   writeFileSync(entry, [
-@@ -61,7 +68,7 @@ function fixture() {
-     child.stderr.setEncoding('utf8').on('data', (text: string) => { stderr += text })
-     return { child, closed, stdout: () => stdout, stderr: () => stderr }
-   }
--  return { root, command, start }
-+  return { root, command, start, platform }
- }
- 
- it('preserves common arguments, cwd, environment, binary input, stderr and exit status', async () => {
-@@ -71,7 +78,11 @@ it('preserves common arguments, cwd, environment, binary input, stderr and exit
-   const input = Buffer.from([0, 1, 10, 255])
-   run.child.stdin.end(input)
-   expect(await run.closed, run.stderr()).toBe(23)
--  expect(JSON.parse(run.stdout())).toEqual({ args, cwd: f.root, value: 'kept', nodeMode: '1', input: input.toString('hex') })
-+  expect(JSON.parse(run.stdout())).toEqual({
-+    args, cwd: f.root, value: 'kept',
-+    ...(f.platform === 'linux' ? {} : { nodeMode: '1' }),
-+    input: input.toString('hex'),
-+  })
-   expect(run.stderr()).toBe('separate stderr\n')
- })
- 
-@@ -85,5 +96,66 @@ it.skipIf(process.platform === 'win32')('resolves chained command symlinks witho
-   const run = f.start(args, command)
-   run.child.stdin.end()
-   expect(await run.closed, run.stderr()).toBe(23)
--  expect(JSON.parse(run.stdout())).toMatchObject({ args, cwd: f.root, nodeMode: '1' })
-+  expect(JSON.parse(run.stdout())).toMatchObject({
-+    args, cwd: f.root,
-+    ...(f.platform === 'linux' ? {} : { nodeMode: '1' }),
-+  })
-+})
-+
-+it.skipIf(process.platform === 'win32')('resolves chained symlinks for the Linux launcher under standalone Node without ELECTRON_RUN_AS_NODE', async () => {
-+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'dsh-cli-linux-launcher-')))
-+  const children: ChildProcessWithoutNullStreams[] = []
-+  const exits: Promise<unknown>[] = []
-+  onTestFinished(async () => {
-+    for (const child of children) {
-+      if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
-+    }
-+    await Promise.allSettled(exits)
-+    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
-+  })
-+  const application = join(root, 'Application 中文 with spaces')
-+  const resources = join(application, 'resources')
-+  const cli = join(resources, 'runtime', 'cli')
-+  prepareDesktopCli(cli, 'linux')
-+  const node = join(resources, 'runtime', 'primary-runtime', 'dependencies', 'node', 'bin', 'node')
-+  mkdirSync(dirname(node), { recursive: true })
-+  symlinkSync(process.execPath, node)
-+  const entry = join(resources, 'app', 'dsh', 'node_modules', '@deepseek-ai', 'dsh-desktop-host', 'lib', 'cli.js')
-+  mkdirSync(dirname(entry), { recursive: true })
-+  writeFileSync(join(dirname(entry), 'package.json'), '{"type":"module"}\n')
-+  writeFileSync(entry, [
-+    'const chunks = []',
-+    'for await (const chunk of process.stdin) chunks.push(chunk)',
-+    "process.stdout.write(JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd(), value: process.env.DSH_CLI_TEST_VALUE, nodeMode: process.env.ELECTRON_RUN_AS_NODE, input: Buffer.concat(chunks).toString('hex') }))",
-+    "process.stderr.write('separate stderr\\n')",
-+    'process.exitCode = 23',
-+    '',
-+  ].join('\n'))
-+  const link = join(root, 'command-link')
-+  const command = join(root, 'dsh')
-+  symlinkSync(relative(root, join(cli, 'bin', 'dsh')), link)
-+  symlinkSync(link, command)
-+  const args = ['plugin', '--profile', 'desktop', 'quote"inside', '中文 🚀', '']
-+  const child = spawn(command, args, {
-+    cwd: root,
-+    env: { ...process.env, DSH_CLI_TEST_VALUE: 'kept', ELECTRON_RUN_AS_NODE: '1' },
-+    stdio: 'pipe',
-+  })
-+  children.push(child)
-+  const closed = new Promise<number | null>((resolve, reject) => {
-+    child.once('error', reject)
-+    child.once('close', resolve)
-+  })
-+  exits.push(closed)
-+  let stdout = ''
-+  let stderr = ''
-+  child.stdout.setEncoding('utf8').on('data', (text: string) => { stdout += text })
-+  child.stderr.setEncoding('utf8').on('data', (text: string) => { stderr += text })
-+  const input = Buffer.from([0, 1, 10, 255])
-+  child.stdin.end(input)
-+  expect(await closed, stderr).toBe(23)
-+  expect(JSON.parse(stdout)).toEqual({
-+    args, cwd: root, value: 'kept', input: input.toString('hex'),
-+  })
-+  expect(stderr).toBe('separate stderr\n')
- })
 diff --git a/apps/desktop/tests/command-manager-flow.spec.ts b/apps/desktop/tests/command-manager-flow.spec.ts
 index 5793367..afab239 100644
 --- a/apps/desktop/tests/command-manager-flow.spec.ts
@@ -357,10 +198,10 @@ index 5793367..afab239 100644
 +  })
 +})
 diff --git a/apps/desktop/tests/main-startup.spec.ts b/apps/desktop/tests/main-startup.spec.ts
-index b64713c..71b9c1c 100644
+index bb5cfce..34adc8c 100644
 --- a/apps/desktop/tests/main-startup.spec.ts
 +++ b/apps/desktop/tests/main-startup.spec.ts
-@@ -940,7 +940,7 @@ describe('desktop main startup', () => {
+@@ -932,7 +932,7 @@ describe('desktop main startup', () => {
      const visible = menu.filter(item => item.visible !== false)
      expect(visible.map(item => item.role === 'quit' ? 'quit' : item.label ?? item.type)).toEqual([
        messages.aboutMenu, 'separator', messages.settingsMenu, 'separator', messages.checkUpdatesMenu,
@@ -369,7 +210,7 @@ index b64713c..71b9c1c 100644
        'separator', ...packaged ? [] : [messages.reloadPageMenu, messages.restartAppHostMenu],
        messages.toggleDevToolsMenu, 'separator',
        ...platform === 'darwin' ? [messages.hideApplication, messages.hideOtherApplications, messages.showAllApplications, 'separator'] : [],
-@@ -1704,7 +1704,7 @@ describe('desktop main startup', () => {
+@@ -1696,7 +1696,7 @@ describe('desktop main startup', () => {
      expect(() => handler(event, 'application', NaN, 34)).toThrow('invalid popup request')
      const application = handler(event, 'application', 48, 34)
      expect(harness.menu.buildFromTemplate.mock.lastCall![0].map(item => item.label ?? item.type)).toEqual([
@@ -379,51 +220,39 @@ index b64713c..71b9c1c 100644
      ])
      expect(harness.popup.mock.lastCall![0]).toMatchObject({ window, x: 48, y: 34 })
 diff --git a/apps/desktop/tests/runtime-preparation.spec.ts b/apps/desktop/tests/runtime-preparation.spec.ts
-index f5c35b5..71c1f13 100644
+index f5c35b5..f24f25b 100644
 --- a/apps/desktop/tests/runtime-preparation.spec.ts
 +++ b/apps/desktop/tests/runtime-preparation.spec.ts
-@@ -15,7 +15,7 @@ const state = vi.hoisted(() => ({
+@@ -10,7 +10,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+
+ const state = vi.hoisted(() => ({
+   root: '',
+-  target: 'mac-arm64' as 'mac-arm64' | 'mac-x64' | 'win-x64' | 'win-arm64' | 'linux-x64',
++  target: 'mac-arm64' as 'mac-arm64' | 'mac-x64' | 'win-x64' | 'win-arm64' | 'linux-x64' | 'linux-arm64',
+   pnpm: '11.7.0' as string | undefined,
    failure: undefined as 'electron' | 'primary' | 'cli' | undefined,
    preparePrimary: vi.fn(),
-   patchElectron: vi.fn(),
--  execFile: vi.fn((file: string) => file === '/usr/libexec/PlistBuddy' ? '12.0\n' : '24.18.1\n'),
-+  execFile: vi.fn((file: string): string => file === '/usr/libexec/PlistBuddy' ? '12.0\n' : '24.18.1\n'),
-   extractElectron: vi.fn(),
-   commandLink: vi.fn(),
- }))
-@@ -87,6 +87,7 @@ it.each(['mac-arm64', 'mac-x64', 'win-x64', 'win-arm64', 'linux-x64'] as const)(
+@@ -83,7 +83,7 @@ afterEach(async () => {
+   await rm(state.root, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 })
+ })
+
+-it.each(['mac-arm64', 'mac-x64', 'win-x64', 'win-arm64', 'linux-x64'] as const)('prepares %s with one pnpm distribution and its CLI resources', async (target) => {
++it.each(['mac-arm64', 'mac-x64', 'win-x64', 'win-arm64', 'linux-x64', 'linux-arm64'] as const)('prepares %s with one pnpm distribution and its CLI resources', async (target) => {
    state.target = target
    const { platform, arch } = desktopTargetPlatform(target)
    const windows = platform === 'win32'
-+  if (platform === 'linux') state.execFile.mockReturnValueOnce('24.18.1\n').mockReturnValueOnce('24.17.0\n')
-   if (windows) process.argv.push('--defer-primary-runtime-smoke')
-   const runtime = join(state.root, 'runtime')
-   mkdirSync(join(runtime, 'pnpm'), { recursive: true })
-@@ -96,9 +97,10 @@ it.each(['mac-arm64', 'mac-x64', 'win-x64', 'win-arm64', 'linux-x64'] as const)(
+@@ -96,12 +96,12 @@ it.each(['mac-arm64', 'mac-x64', 'win-x64', 'win-arm64', 'linux-x64'] as const)(
    expect(existsSync(join(runtime, 'bin', 'node'))).toBe(true)
    expect(existsSync(join(runtime, 'cli', 'bin', windows ? 'dsh.cmd' : 'dsh'))).toBe(true)
    expect(readFileSync(join(runtime, 'cli', 'command-manager.js'), 'utf8')).toBe('command manager fixture')
 -  expect(existsSync(join(runtime, 'cli', 'command-path.ps1'))).toBe(true)
-+  // The PowerShell path helper is macOS/Windows only; the Linux launcher ships none.
-+  expect(existsSync(join(runtime, 'cli', 'command-path.ps1'))).toBe(target !== 'linux-x64')
++  expect(existsSync(join(runtime, 'cli', 'command-path.ps1'))).toBe(platform !== 'linux')
    expect(JSON.parse(readFileSync(join(runtime, 'versions.json'), 'utf8'))).toEqual({
--    schemaVersion: 1, node: '24.18.1', pnpm: '11.7.0',
-+    schemaVersion: 1, node: platform === 'linux' ? '24.17.0' : '24.18.1', pnpm: '11.7.0',
+     schemaVersion: 1, node: '24.18.1', pnpm: '11.7.0',
    })
    const electron = join(state.root, 'electron')
-   if (target === 'win-arm64') expect(state.patchElectron).not.toHaveBeenCalled()
-@@ -110,8 +112,13 @@ it.each(['mac-arm64', 'mac-x64', 'win-x64', 'win-arm64', 'linux-x64'] as const)(
-     const bundle = join(electron, 'Electron.app')
-     expect(state.execFile).toHaveBeenNthCalledWith(1, '/usr/bin/codesign', ['--force', '--deep', '--sign', '-', bundle], expect.anything())
-     expect(state.execFile).toHaveBeenNthCalledWith(2, join(bundle, 'Contents', 'MacOS', 'Electron'), ['-p', 'process.versions.node'], expect.anything())
-+  } else if (platform === 'linux') {
-+    const node = join(runtime, 'primary-runtime', 'dependencies', 'node', 'bin', 'node')
-+    expect(state.execFile).toHaveBeenCalledTimes(2)
-+    expect(state.execFile).toHaveBeenNthCalledWith(1, join(electron, 'electron'), ['-p', 'process.versions.node'], expect.anything())
-+    expect(state.execFile).toHaveBeenNthCalledWith(2, node, ['-p', 'process.versions.node'], { encoding: 'utf8' })
-   } else {
--    const probe = windows ? createRequire(import.meta.url)('electron') as string : join(electron, 'electron')
-+    const probe = createRequire(import.meta.url)('electron') as string
-     expect(state.execFile).toHaveBeenCalledExactlyOnceWith(probe, ['-p', 'process.versions.node'], expect.anything())
-   }
-   expect(state.preparePrimary).toHaveBeenCalledWith({ deferSmoke: windows })
+-  if (target === 'win-arm64') expect(state.patchElectron).not.toHaveBeenCalled()
++  if (target === 'win-arm64' || target === 'linux-arm64') expect(state.patchElectron).not.toHaveBeenCalled()
+   else {
+     expect(state.patchElectron).toHaveBeenCalledWith(electron, platform, arch)
+     expect(state.patchElectron).toHaveBeenCalledBefore(state.execFile)

@@ -68,7 +68,7 @@ if [[ "$MODE" == "revert" ]]; then
   exit 0
 fi
 
-# 0017 起的部分上下文来自前序补丁。临时索引逐个累积改动，新对象也只写入临时目录。
+# 0018 等补丁的部分上下文来自前序补丁。临时索引逐个累积改动，新对象也只写入临时目录。
 if [[ "$MODE" == "check" ]]; then
   work="$(mktemp -d /tmp/dsh-patch-check-XXXXXX)"
   trap 'rm -rf -- "$work"' EXIT

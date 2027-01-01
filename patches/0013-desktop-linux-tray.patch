@@ -1,8 +1,8 @@
 diff --git a/apps/desktop/scripts/electron-builder-config.mjs b/apps/desktop/scripts/electron-builder-config.mjs
-index 0fe4ba5..171d099 100644
+index 844eb0c..f09a85e 100644
 --- a/apps/desktop/scripts/electron-builder-config.mjs
 +++ b/apps/desktop/scripts/electron-builder-config.mjs
-@@ -175,8 +175,10 @@ export function createElectronBuilderConfig(
+@@ -174,8 +174,10 @@ export function createElectronBuilderConfig(
      extraResources: [
        { from: buildPaths.runtime, to: 'runtime' },
        { from: fileURLToPath(new URL('../resources/icon-windows.png', import.meta.url)), to: 'icon.png' },
@@ -112,10 +112,10 @@ index c2a0007..64053e4 100644
  import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
  import { dirname } from 'node:path'
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index 11c23bd..ebd33aa 100644
+index 800b85d..a7e4edc 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
-@@ -1392,16 +1392,22 @@ async function main(): Promise<void> {
+@@ -1389,16 +1389,22 @@ async function main(): Promise<void> {
      tray?.relabel()
    }
    refreshApplicationMenu()
@@ -141,7 +141,7 @@ index 11c23bd..ebd33aa 100644
      ? new DesktopBackgroundNotice({ markerPath: join(app.getPath('userData'), 'background-close-confirmed'),
        locale: () => locale, show: ordinaryMessageBox, focus: () => { updateDialog.focus() } })
      : undefined
-@@ -1513,8 +1519,12 @@ async function main(): Promise<void> {
+@@ -1510,8 +1516,12 @@ async function main(): Promise<void> {
        pendingLinuxCloses.delete(window)
        if (linuxCloseAllowed(businessClose) || window.isDestroyed()) return
        if (updateDialog.isOpen) { updateDialog.focus(); return }
@@ -156,7 +156,7 @@ index 11c23bd..ebd33aa 100644
      })()
    }
    const bindLinuxClose = (window: BrowserWindow, businessClose: () => boolean): void => {
-@@ -1522,7 +1532,8 @@ async function main(): Promise<void> {
+@@ -1519,7 +1529,8 @@ async function main(): Promise<void> {
        if (linuxCloseAllowed(businessClose)) return
        event.preventDefault()
        if (updateDialog.isOpen) { updateDialog.focus(); return }
@@ -181,10 +181,10 @@ index 9de54cc..53405f4 100644
    readonly locale: () => DesktopLocale
    /** Show and focus the primary window. */
 diff --git a/apps/desktop/tests/main-startup.spec.ts b/apps/desktop/tests/main-startup.spec.ts
-index 5f4c5cf..a3e0e0f 100644
+index 5be4b9b..0126723 100644
 --- a/apps/desktop/tests/main-startup.spec.ts
 +++ b/apps/desktop/tests/main-startup.spec.ts
-@@ -1955,6 +1955,7 @@ describe('desktop main startup', () => {
+@@ -1947,6 +1947,7 @@ describe('desktop main startup', () => {
  
    it.each([
      ['caption', true, true], ['caption', true, false], ['caption', false, false],
@@ -192,7 +192,7 @@ index 5f4c5cf..a3e0e0f 100644
      ['Ctrl+W', true, true], ['Ctrl+W', false, false],
    ] as const)('dismisses via %s with Linux tray host=%s and registered item=%s', async (source, hasHost, registered) => {
      vi.stubGlobal('process', { ...process, platform: 'linux' })
-@@ -1965,7 +1966,8 @@ describe('desktop main startup', () => {
+@@ -1957,7 +1958,8 @@ describe('desktop main startup', () => {
        const host = await readyWorkspace()
        const window = harness.windows[0]!
        expect(harness.trays).toHaveLength(hasHost ? 1 : 0)
@@ -202,7 +202,7 @@ index 5f4c5cf..a3e0e0f 100644
        else {
          const snapshot = await Promise.resolve(invoke(DESKTOP_IPC.shortcutsGet, 'app', [
            { id: 'page.close', defaults: { 'desktop:linux': { code: 'KeyW', modifiers: ['primary'] } } },
-@@ -1974,6 +1976,7 @@ describe('desktop main startup', () => {
+@@ -1966,6 +1968,7 @@ describe('desktop main startup', () => {
        }
        await vi.advanceTimersByTimeAsync(0)
        if (registered) {

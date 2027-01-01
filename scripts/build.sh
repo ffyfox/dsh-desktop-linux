@@ -59,8 +59,7 @@ echo "==> 构建目标：$TARGET（$(uname -m)）"
 echo "==> apps/desktop script: $SCRIPT${FORMATS:+ (formats: $FORMATS)}"
 mkdir -p "$DSH_HOME"
 
-# 原生模块现状（实测）：node-pty 与 sharp 的 linux-x64 / linux-arm64 二进制都随 pnpm install
-# 就位，不需要额外编译。
+# node-pty 随 pnpm install 就位，Electron 兼容的 sharp 则由 prepare-dsh.ts 在打包时安装。
 if ! find "$UPSTREAM/node_modules" -name 'pty.node' -print -quit 2>/dev/null | grep . >/dev/null; then
   echo "==> 警告：没找到 pty.node" >&2
 fi

@@ -63,11 +63,11 @@ source "$ROOT/scripts/verify-desktop.sh" || exit 1
 # unsigned 构建的输出目录（见 electron-builder-config.mjs 的 directories.output）
 OUT="$UPSTREAM/apps/desktop/.desktop-build/targets/$TARGET/unsigned-artifacts"
 UNPACKED="$OUT/$UNPACKED_NAME"
-APPDSH="$UNPACKED/resources/app/dsh"
+APP="$UNPACKED/deepseek-harness"
 PRIMARY_NODE="$UNPACKED/resources/runtime/primary-runtime/dependencies/node/bin/node"
-CLI="$APPDSH/node_modules/@deepseek-ai/dsh/lib/bin.js"
+CLI="$UNPACKED/resources/runtime/cli/bin/dsh"
 
-# 探测用的 node：用系统 node 读 built lib，不依赖产物里那份运行时。
+# 系统 Node 负责 ELF、图标和 UI 探测。ASAR 内的代码交给随包 Electron。
 NODE="$(command -v node || true)"
 
 # 本次活体运行里 Web Host 实际监听的 127.0.0.1 端口（没有则返回非零）。
@@ -77,30 +77,25 @@ NODE="$(command -v node || true)"
 # 那样只会等到超时。首选读应用自己打出来的那行 URL（`dsh web: http://127.0.0.1:<port>/?token=…`，
 # rc.2 与 0.2.1 的日志里都是这个格式，它出现就意味着 Host 已经在监听）。
 #
-# 读不到才退回问监听表：谁是本产物 primary-runtime 那份 Node（Linux 上 Host 跑在它上面，见 0008）。
+# 读不到才退回查询本次 Electron Host 的监听表。
 # 退回时必须排掉 Electron 自己的监听 —— 它把 CDP 套接字的 fd 继承给了 Host 子进程，于是那个端口在
 # `ss` 里同时挂在 Electron 主进程与 Host 两个 pid 上（实测 Electron 的 9223 就是这样），
 # 只按「Host 的 pid 在监听」去找会把它误认成 Web Host，端口就报错了。还要排掉并发实例：回退
 # 认到的进程必须是本次 Electron 的后代（见 is_app_descendant）。
 desktop_host_port() {
-  local p exe addr port
+  local p addr port
   if [[ -n "${LIVE:-}" && -f "$LIVE/app.log" ]]; then
     port="$(sed -n 's|.*dsh web: http://127\.0\.0\.1:\([0-9][0-9]*\).*|\1|p' "$LIVE/app.log" | head -1)"
     [[ -n "$port" ]] && { printf '%s' "$port"; return 0; }
   fi
-  for p in $(pgrep -f 'dsh-desktop-host' 2>/dev/null); do
-    exe="$(readlink -f "/proc/$p/exe" 2>/dev/null)"
-    [[ "$exe" == "$(readlink -f "$PRIMARY_NODE")" ]] || continue
-    # 别的实例跑的是同一份 PRIMARY_NODE，只有血缘能把它们挡在外面。
-    is_app_descendant "$p" || continue
-    while read -r addr; do
-      port="${addr##*:}"
-      if [[ -n "${APP_PID:-}" ]] && ss -ltnpH 2>/dev/null | grep -E "127\.0\.0\.1:${port}[^0-9].*pid=$APP_PID," >/dev/null; then
-        continue
-      fi
-      printf '%s' "$port"; return 0
-    done < <(ss -ltnpH 2>/dev/null | grep -F "pid=$p," | awk '$4 ~ /^127\.0\.0\.1:/ {print $4}')
-  done
+  p="$(desktop_host_pid)" || return 1
+  while read -r addr; do
+    port="${addr##*:}"
+    if [[ -n "${APP_PID:-}" ]] && ss -ltnpH 2>/dev/null | grep -E "127\.0\.0\.1:${port}[^0-9].*pid=$APP_PID," >/dev/null; then
+      continue
+    fi
+    printf '%s' "$port"; return 0
+  done < <(ss -ltnpH 2>/dev/null | grep -F "pid=$p," | awk '$4 ~ /^127\.0\.0\.1:/ {print $4}')
   return 1
 }
 
@@ -117,16 +112,15 @@ if [[ -z "$EXPECTED_VERSION" ]]; then
   exit 1
 fi
 
-# 补丁 → 由哪一层覆盖。新增补丁必须在这里登记，否则本脚本直接 FAIL ——
-# 0016/0017 落地后 verify.sh 还停在 10-09，就是没有这一步提醒它该更新。
+# 补丁 → 由哪一层覆盖。新增补丁必须在这里登记，否则本脚本直接 FAIL。
 #   verify  = 本脚本的断言覆盖（静态或活体）
 #   tests   = 上游桌面单测（S5 跑，不在本脚本里）
 #   matrix  = 三发行版 VM 矩阵（本脚本不跑）
 #   pending = 已知欠账，尚未补断言（SKIP，不拦 CI）
 declare -A PATCH_COVERAGE=(
   [0001]=verify [0002]=verify [0003]=verify [0004]=verify [0005]=verify
-  [0006]=verify [0007]=tests  [0008]=verify [0009]=verify
-  [0011]=verify [0012]=verify [0013]=verify [0016]=verify [0017]=verify
+  [0006]=verify [0007]=tests
+  [0011]=verify [0012]=verify [0013]=verify [0016]=verify
   [0018]=matrix [0019]=matrix [0020]=verify
 )
 
@@ -185,7 +179,7 @@ if [[ "$MODE" != dir ]]; then
 fi
 
 echo "== 2. 未打包目录 =="
-if [[ -f "$UNPACKED/deepseek-harness" && -x "$UNPACKED/deepseek-harness" ]]; then
+if [[ -f "$APP" && -x "$APP" ]]; then
   ok "$UNPACKED_NAME/deepseek-harness"
   if command -v readelf >/dev/null 2>&1; then
     if LC_ALL=C readelf -h "$UNPACKED/deepseek-harness" | grep -E "Machine:.*$EXPECTED_ELF" >/dev/null \
@@ -197,54 +191,31 @@ if [[ -f "$UNPACKED/deepseek-harness" && -x "$UNPACKED/deepseek-harness" ]]; the
   else
     bad "没有 readelf，无法检查 ELF 架构与 GLIBC 上限"
   fi
-  # 未打包目录是不是当前基线打出来的：打包后的 package.json 版本就是上游版本。
-  if [[ -n "$NODE" && -f "$UNPACKED/resources/app/package.json" ]]; then
-    unpacked_version="$("$NODE" -p "require('$UNPACKED/resources/app/package.json').version" 2>/dev/null || true)"
-    if [[ "$unpacked_version" == "$EXPECTED_VERSION" ]]; then
-      ok "$UNPACKED_NAME 的 package.json 版本是 $unpacked_version"
-    else
-      bad "$UNPACKED_NAME 是 $unpacked_version 的产物（当前基线 $EXPECTED_VERSION）——先重跑 build.sh --dir"
-    fi
-  else
-    bad "读不到 $UNPACKED_NAME/resources/app/package.json 的版本"
-  fi
   verify_layout
-  # 0008 的 node shim：缺 DSH_DESKTOP_NODE_EXECUTABLE 时必须报错退出，不能再静默 exec 空路径
-  # （那会打成 "line 6: exec: : not found"，看起来像安装坏了）。判据三层：文件在、守卫在、
-  # 行为对（缺值 78、给了真 Node 能跑）。转发那条用产物自带的 primary-runtime node，不依赖系统 node。
+  # 上游 node 入口应拒绝缺少可执行路径的调用，传入应用路径时使用 Electron 的 Node 模式。
   shim="$UNPACKED/resources/runtime/bin/node"
-  if [[ -x "$shim" ]]; then
-    ok "runtime/bin/node 存在且可执行"
-    has "$(cat "$shim")" 'exit 78' 'runtime/bin/node 带「缺 DSH_DESKTOP_NODE_EXECUTABLE 即报错」守卫'
-    shim_stderr="$(env -u DSH_DESKTOP_NODE_EXECUTABLE "$shim" -e 1 2>&1 >/dev/null)"
-    shim_rc=$?
-    if [[ "$shim_rc" -eq 78 ]]; then
-      ok "缺 DSH_DESKTOP_NODE_EXECUTABLE 时 shim 退出 78"
-    else
-      bad "缺 DSH_DESKTOP_NODE_EXECUTABLE 时 shim 退出 $shim_rc（应为 78）"
-    fi
-    has "$shim_stderr" 'DSH_DESKTOP_NODE_EXECUTABLE is not set' '缺值时 shim 在 stderr 说清原因'
-    if [[ -x "$PRIMARY_NODE" ]]; then
-      if env -u ELECTRON_RUN_AS_NODE -u DSH_DESKTOP_NODE_ELECTRON DSH_DESKTOP_NODE_EXECUTABLE="$PRIMARY_NODE" \
-           "$shim" -e 'process.exit(0)' >/dev/null 2>&1; then
-        ok "shim 把调用转发给 primary-runtime 的 node"
-      else
-        bad "shim 转发到 primary-runtime 的 node 失败"
-      fi
-    else
-      bad "缺少可执行的 $PRIMARY_NODE"
-    fi
+  if [[ ! -x "$shim" ]]; then
+    bad "runtime/bin/node 缺失或不可执行"
   else
-    bad "runtime/bin/node 缺失或不可执行——0008 的 shim 没被打进产物"
+    if env -u DSH_DESKTOP_NODE_EXECUTABLE "$shim" -e 1 >/dev/null 2>&1; then
+      bad "没有 DSH_DESKTOP_NODE_EXECUTABLE 时 node 入口仍返回成功"
+    else
+      ok "缺少 DSH_DESKTOP_NODE_EXECUTABLE 时 node 入口拒绝启动"
+    fi
+    if env -u ELECTRON_RUN_AS_NODE -u NODE_OPTIONS -u NODE_PATH DSH_DESKTOP_NODE_EXECUTABLE="$APP" \
+        timeout -k 2s 15s "$shim" -e 'process.exit(process.versions.electron ? 0 : 1)'; then
+      ok "runtime/bin/node 使用随包 Electron 的 Node 模式"
+    else
+      bad "runtime/bin/node 未能通过随包 Electron 执行脚本"
+    fi
   fi
   verify_tray_icon
   # 0020：内置 dsh 启动脚本与命令管理 worker（不附带 Windows PowerShell 脚本），以及经多层带空格软链直呼。
-  cli_bin="$UNPACKED/resources/runtime/cli/bin/dsh"
   cli_mgr="$UNPACKED/resources/runtime/cli/command-manager.js"
-  if [[ -x "$cli_bin" ]]; then
+  if [[ -x "$CLI" ]]; then
     ok "resources/runtime/cli/bin/dsh 存在且可执行"
     cli_probe="$(mktemp -d '/tmp/dsh cli probe XXXXXX')" || exit 1
-    ln -s "$cli_bin" "$cli_probe/link-1"
+    ln -s "$CLI" "$cli_probe/link-1"
     ln -s "$cli_probe/link-1" "$cli_probe/dsh"
     cli_ver="$(env -u ELECTRON_RUN_AS_NODE DSH_HOME="$cli_probe/home" "$cli_probe/dsh" --version 2>/dev/null || true)"
     rm -rf "$cli_probe"
@@ -283,24 +254,13 @@ else
   bad "$UNPACKED_NAME/deepseek-harness 缺失或不可执行"
 fi
 
-echo "== 3. 原生模块 =="
-# x64 和 arm64 的 sharp 布局不同，直接让随包 Node 从产物内加载，
-# 避免向上查找到 upstream/node_modules 中的开发依赖。
-for mod in node-pty sharp; do
-  if [[ -x "$PRIMARY_NODE" ]] && env -u NODE_OPTIONS -u NODE_PATH "$PRIMARY_NODE" -e '
-    const path = require("node:path")
-    const base = require("node:fs").realpathSync(process.argv[1])
-    const entry = path.join(base, "node_modules", process.argv[2])
-    require(entry)
-    const loaded = Object.keys(require.cache).some(p =>
-      p.startsWith(base + path.sep) && p.endsWith(".node"))
-    if (!loaded) process.exit(1)
-  ' "$APPDSH" "$mod"; then
-    ok "随包 Node 成功加载产物中的 $mod 原生模块"
-  else
-    bad "随包 Node 无法加载产物中的 $mod 原生模块"
-  fi
-done
+echo "== 3. ASAR 与原生模块 =="
+if env -u NODE_OPTIONS -u NODE_PATH -u ELECTRON_NO_ASAR ELECTRON_RUN_AS_NODE=1 \
+    timeout -k 3s 45s "$APP" "$ROOT/scripts/verify-asar.mjs" "$ARCH" "$EXPECTED_VERSION"; then
+  ok "ASAR 元数据、node-pty、PNG 解码、SVG 渲染和原生库路径"
+else
+  bad "随包 Electron 验证 ASAR 或原生模块失败"
+fi
 
 echo "== 4. 打包元数据 =="
 # .desktop 决定三件事：菜单项、窗口与任务的关联（StartupWMClass）、以及 dsh:// 的处理者（MimeType）。
@@ -345,7 +305,6 @@ if (( RUNTIME )); then
   if [[ -z "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ]]; then
     skip "没有显示器（WAYLAND_DISPLAY 与 DISPLAY 都为空）"
   else
-    APP="$UNPACKED/deepseek-harness"
     LIVE="$(mktemp -d /tmp/dsh-verify-live-XXXXXX)" || exit 1
     CDP_PORT=9223
 
@@ -389,27 +348,15 @@ if (( RUNTIME )); then
 
       verify_ui "$CDP_PORT" "$LIVE/ui.err"
 
-      # Host 必须跑在 primary-runtime 自带的真 Node 上（Electron 的 node 模式下 sharp 会段错误）。
-      # 同样只认本次实例的后代：并发跑同构建的另一个实例时，它的 Host 也是这份 PRIMARY_NODE。
-      host_pid=""
-      for p in $(pgrep -f 'dsh-desktop-host' 2>/dev/null); do
-        if [[ "$(readlink -f "/proc/$p/exe" 2>/dev/null)" == "$(readlink -f "$PRIMARY_NODE")" ]] \
-          && is_app_descendant "$p"; then
-          host_pid="$p"; break
-        fi
-      done
-      if [[ -n "$host_pid" ]]; then
-        ok "Host 进程跑在 primary-runtime 的真 Node 上（pid $host_pid）"
-        # 0017：独立 Node 的 Host 没有 process.resourcesPath，壳通过 DSH_DESKTOP_RESOURCES_PATH
-        # 把安装树的 resources 根传下去。直接读 /proc/<pid>/environ，不依赖 UI 行为。
-        if tr '\0' '\n' <"/proc/$host_pid/environ" 2>/dev/null \
-             | grep -xF "DSH_DESKTOP_RESOURCES_PATH=$UNPACKED/resources" >/dev/null; then
-          ok "0017：Host 收到了安装树的 resources 根"
+      if host_pid="$(desktop_host_pid)"; then
+        ok "Host 由本次 Electron 从 app.asar 启动（pid $host_pid）"
+        if grep -zFxq 'ELECTRON_RUN_AS_NODE=1' "/proc/$host_pid/environ"; then
+          ok "Host 使用 Electron 的 Node 模式"
         else
-          bad "0017：Host 环境里没有 DSH_DESKTOP_RESOURCES_PATH=$UNPACKED/resources"
+          bad "Host 缺少 ELECTRON_RUN_AS_NODE=1"
         fi
       else
-        bad "没有找到跑在 primary-runtime Node 上的 Host 进程"
+        bad "没有找到本次启动的 Electron Host"
       fi
 
       verify_renderers
@@ -460,9 +407,9 @@ if (( RUNTIME )); then
       verify_workspace "$LIVE" "$sentinel_before"
 
       # 交叉验证：CLI 在同一个根上跑，profiles/desktop 必须逐字节不变。
-      if [[ -x "$PRIMARY_NODE" && -f "$CLI" ]]; then
+      if [[ -x "$CLI" ]]; then
         desktop_before="$(find "$LIVE/profiles/desktop" -type f -exec sha256sum {} \; 2>/dev/null | sort)"
-        DSH_HOME="$LIVE" "$PRIMARY_NODE" "$CLI" --profile web --dump-config >/dev/null 2>&1
+        DSH_HOME="$LIVE" timeout -k 2s 30s "$CLI" --profile web --dump-config >/dev/null 2>&1
         cli_rc=$?
         desktop_after="$(find "$LIVE/profiles/desktop" -type f -exec sha256sum {} \; 2>/dev/null | sort)"
         if (( cli_rc != 0 )); then

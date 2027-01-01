@@ -31,7 +31,7 @@ index e90fafe..259a821 100644
      readonly uninstallDisplayName: '${productName}'
      readonly include: string
 diff --git a/apps/desktop/scripts/electron-builder-config.mjs b/apps/desktop/scripts/electron-builder-config.mjs
-index 660248f..0fe4ba5 100644
+index 660248f..844eb0c 100644
 --- a/apps/desktop/scripts/electron-builder-config.mjs
 +++ b/apps/desktop/scripts/electron-builder-config.mjs
 @@ -28,6 +28,7 @@ import {
@@ -51,6 +51,15 @@ index 660248f..0fe4ba5 100644
    if (resolvedPlatform === 'win32') installWindowsDirectoryInstaller()
    const macOSSigning = packagesMacOS && !unsigned ? resolveMacOSSigningEnvironment(env) : undefined
    if (packagesMacOS && !unsigned && !skipNotarization) resolveMacOSNotarizationEnvironment(env)
+@@ -77,7 +80,7 @@ export function createElectronBuilderConfig(
+   let dshDestination
+   let windowsCode = []
+   const receiverBase = `lib/native/${resolvedPlatform}-${resolvedArch}/frame-forwarding`
+-  const unpack = [`${receiverBase}.json`, '**/*.{node,dylib,dll,so,exe}', '**/*.so.*', '**/spawn-helper', '**/@deepseek-ai/node-addon-system-linux-x64/bin/landlock-run', '**/@vscode/ripgrep-*/bin/rg',
++  const unpack = [`${receiverBase}.json`, '**/*.{node,dylib,dll,so,exe}', '**/*.so.*', '**/spawn-helper', `**/@deepseek-ai/node-addon-system-linux-${resolvedArch}/bin/landlock-run`, '**/@vscode/ripgrep-*/bin/rg',
+     `**/node_modules/@deepseek-ai/libreoffice-kit-${resolvedPlatform}-${resolvedArch}/**/*`,
+     // LaunchServices needs the complete Computer Use application on disk for the selected architecture.
+     '**/node_modules/@deepseek-ai/dsh-cua-macos/native/bin/**/*',
 @@ -120,6 +123,7 @@ export function createElectronBuilderConfig(
        dshDesktopAppId: appId,
        dshDesktopUpdateChannel: update?.channel ?? resolveDesktopUpdateChannel(env),
@@ -59,17 +68,7 @@ index 660248f..0fe4ba5 100644
        ...buildVersion === productVersion ? {} : { version: buildVersion },
        ...packaged === undefined ? {} : { dshBuildCommit: packaged.commit, dshBuildDirty: packaged.dirty },
      },
-@@ -129,7 +133,8 @@ export function createElectronBuilderConfig(
-     // Unsigned builds carry their own suffix so a shared file can never pass for a release artifact.
-     artifactName: `deepseek-harness-\${version}-\${os}-\${arch}${output.suffix}.\${ext}`,
-     directories: { output: output.directory },
--    asar: true,
-+    // The standalone Linux Host uses Node, which needs a real resources/app/dsh directory.
-+    asar: resolvedPlatform !== 'linux',
-     electronDist: buildPaths.electron,
-     electronFuses: { runAsNode: true },
-     beforeBuild: async () => {
-@@ -268,9 +273,30 @@ export function createElectronBuilderConfig(
+@@ -268,9 +272,30 @@ export function createElectronBuilderConfig(
        syncDesktopName: true,
        executableName: 'deepseek-harness',
        executableArgs: [],
@@ -103,18 +102,19 @@ index 660248f..0fe4ba5 100644
      nsis: {
        uninstallDisplayName: '${productName}',
 diff --git a/apps/desktop/tests/installer-packaging.spec.ts b/apps/desktop/tests/installer-packaging.spec.ts
-index c7f9177..6cac234 100644
+index c7f9177..677b1ea 100644
 --- a/apps/desktop/tests/installer-packaging.spec.ts
 +++ b/apps/desktop/tests/installer-packaging.spec.ts
-@@ -28,6 +28,7 @@ describe('installer preparation preserves application dependencies', () => {
+@@ -28,6 +28,8 @@ describe('installer preparation preserves application dependencies', () => {
      expect(config.files).toContainEqual(expect.objectContaining({ to: 'dsh/node_modules' }))
      expect(config.extraResources).not.toContainEqual(expect.objectContaining({ to: 'dsh' }))
      expect(config.directories.output).toContain('linux-x64')
-+    expect(config.asar).toBe(false)
++    expect(config.asar).toBe(true)
++    expect(config.asarUnpack).toContain('**/@deepseek-ai/node-addon-system-linux-x64/bin/landlock-run')
      expect(config.extraMetadata).not.toHaveProperty('dshMandatoryUpdatePolicy')
    })
  
-@@ -84,6 +85,7 @@ describe('installer preparation preserves application dependencies', () => {
+@@ -84,6 +86,7 @@ describe('installer preparation preserves application dependencies', () => {
        const { createElectronBuilderConfig } = await import('../electron-builder.config.mjs')
        const config = createElectronBuilderConfig(env, platform, 'x64')
        expect(config).not.toHaveProperty('toolsets')
@@ -122,7 +122,7 @@ index c7f9177..6cac234 100644
        const metadataPackager = new Packager({ projectDir: tmpdir() })
        const metadata: unknown = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
        Object.defineProperties(metadataPackager, {
-@@ -142,6 +144,51 @@ describe('installer preparation preserves application dependencies', () => {
+@@ -142,6 +145,52 @@ describe('installer preparation preserves application dependencies', () => {
      expect(config.artifactName).toBe('deepseek-harness-${version}-${os}-${arch}-unsigned.${ext}')
    })
  
@@ -136,7 +136,8 @@ index c7f9177..6cac234 100644
 +      DSH_DESKTOP_LINUX_HOMEPAGE: 'https://example.com',
 +    }, 'linux', 'arm64')
 +    expect(config.linux.target).toEqual(formats.split(','))
-+    expect(config.asar).toBe(false)
++    expect(config.asar).toBe(true)
++    expect(config.asarUnpack).toContain('**/@deepseek-ai/node-addon-system-linux-arm64/bin/landlock-run')
 +    expect(config).toMatchObject({
 +      extraMetadata: { homepage: 'https://example.com' },
 +      linux: { maintainer: 'Example Maintainer <maintainer@example.com>', synopsis: 'DeepSeek Harness desktop application' },

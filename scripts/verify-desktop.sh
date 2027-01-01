@@ -1,13 +1,7 @@
 # shellcheck shell=bash
 # 由 verify.sh source。本次实例的路径、PID 和运行前快照由入口设置。
 
-# $1 是不是本次启动的 Electron（$APP_PID）的后代：沿 ppid 链上溯。
-#
-# 回退分支必须带这条判据。跑着同一份产物时，另一个实例的 Host 命令行与 exe 跟本次那份逐字节相同，
-# 只按「命令行含 dsh-desktop-host」+「exe 是本次的 PRIMARY_NODE」筛进程会认领别人的进程，于是
-# 「App 起来了」「UI 加载出来了」「Host 跑在真 Node 上」这些断言验的其实是别人（2026-10-06 实测：
-# 并发实例的 CDP 端口 9224 被报成本次的 Web Host 端口，Host pid 与渲染进程数也跟着串了 —— 那次
-# 汇总仍是 31 通过，但活体那几条没有一个字是做给本次实例的）。
+# 同一份产物可能同时运行多次。只认本次启动的 Electron 及其后代。
 is_app_descendant() {
   local p="${1:-}" hops=0
   [[ -n "${APP_PID:-}" && -n "$p" ]] || return 1
@@ -15,6 +9,21 @@ is_app_descendant() {
     [[ "$p" == "$APP_PID" ]] && return 0
     p="$(ps -o ppid= -p "$p" 2>/dev/null | tr -d '[:space:]')"
     hops=$((hops + 1))
+  done
+  return 1
+}
+
+# 主进程、渲染进程和 Host 使用同一个可执行文件。通过完整入口参数区分角色。
+desktop_host_pid() {
+  local pid app entry
+  app="$(readlink -f "$APP")" || return 1
+  entry="${app%/*}/resources/app.asar/dsh/node_modules/@deepseek-ai/dsh-desktop-host/lib/index.js"
+  for pid in $(pgrep -f 'dsh-desktop-host/lib/index\.js' 2>/dev/null); do
+    [[ "$(readlink -f "/proc/$pid/exe" 2>/dev/null)" == "$app" ]] || continue
+    grep -zFxq -- "$entry" "/proc/$pid/cmdline" 2>/dev/null || continue
+    is_app_descendant "$pid" || continue
+    printf '%s' "$pid"
+    return 0
   done
   return 1
 }
