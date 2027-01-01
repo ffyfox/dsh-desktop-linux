@@ -1,8 +1,8 @@
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index cf813b0..cb9b7ba 100644
+index ebd33aa..1994128 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
-@@ -299,7 +299,6 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
+@@ -301,7 +301,6 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
      minWidth: 520,
      minHeight: 600,
      show,
@@ -10,7 +10,7 @@ index cf813b0..cb9b7ba 100644
      ...(process.platform === 'win32' && primary ? {
        backgroundColor: chromeFallbackFill(),
        titleBarStyle: 'hidden' as const,
-@@ -330,6 +329,9 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
+@@ -332,6 +331,9 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
        devTools: true,
      },
    })
@@ -20,7 +20,7 @@ index cf813b0..cb9b7ba 100644
    window.webContents.setWindowOpenHandler(({ url }) => {
      if (['http:', 'https:'].includes(new URL(url).protocol)) void shell.openExternal(url)
      return { action: 'deny' }
-@@ -403,7 +405,8 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
+@@ -407,7 +409,8 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
        const messages = currentDesktopLocale().messages
        Menu.buildFromTemplate(items.map(item => ({
          ...item,
@@ -30,7 +30,7 @@ index cf813b0..cb9b7ba 100644
            ? { label: messages[item.role as keyof typeof messages] } : {}),
          accelerator: '',
        }))).popup({ window })
-@@ -1324,9 +1327,32 @@ async function main(): Promise<void> {
+@@ -1329,9 +1332,32 @@ async function main(): Promise<void> {
      ] },
      { label: messages.speechMenu, submenu: [{ role: 'startSpeaking' }, { role: 'stopSpeaking' }] },
    ] })
@@ -64,7 +64,7 @@ index cf813b0..cb9b7ba 100644
    const hideCommands: MenuItemConstructorOptions[] = darwin
      ? [{ role: 'hide', label: currentDesktopLocale().messages.hideApplication },
        { role: 'hideOthers', label: currentDesktopLocale().messages.hideOtherApplications },
-@@ -1420,6 +1446,7 @@ async function main(): Promise<void> {
+@@ -1431,6 +1457,7 @@ async function main(): Promise<void> {
      ...(process.platform === 'linux' ? { icon: nativeImage.createFromPath(applicationIconPath).resize({ width: 48, height: 48 }) } : {}),
    })
  
@@ -72,7 +72,7 @@ index cf813b0..cb9b7ba 100644
    if (process.platform === 'win32' || process.platform === 'linux') {
      ipcMain.handle(DESKTOP_IPC.windowsMenu, (event, name: unknown, x: unknown, y: unknown) => {
        assertDesktopSender(event, ['app'])
-@@ -1429,14 +1456,6 @@ async function main(): Promise<void> {
+@@ -1440,14 +1467,6 @@ async function main(): Promise<void> {
          || typeof x !== 'number' || typeof y !== 'number' || !Number.isFinite(x) || !Number.isFinite(y)
          || x < 0 || y < 0 || x > 100_000 || y > 100_000) throw new Error('desktop menu: invalid popup request')
        const window = mainWindow
@@ -87,7 +87,7 @@ index cf813b0..cb9b7ba 100644
        const { messages } = currentDesktopLocale()
        let items: MenuItemConstructorOptions[]
        if (name === 'application') items = applicationItems()
-@@ -1447,19 +1466,7 @@ async function main(): Promise<void> {
+@@ -1458,19 +1477,7 @@ async function main(): Promise<void> {
            { role: 'paste', label: messages.paste },
            { label: messages.selectAll, click: () => { window.webContents.send(DESKTOP_IPC.terminalSelectAll) } },
          ]
@@ -108,7 +108,7 @@ index cf813b0..cb9b7ba 100644
        const zoom = mainWindow.webContents.getZoomFactor()
        return new Promise<void>((resolve) => {
          Menu.buildFromTemplate(items).popup({ window, x: Math.round(x * zoom), y: Math.round(y * zoom), callback: resolve })
-@@ -1475,7 +1482,8 @@ async function main(): Promise<void> {
+@@ -1486,7 +1493,8 @@ async function main(): Promise<void> {
        // Empty colors precede client stylesheet installation; only CSS color values cross IPC.
        const validColor = (value: unknown): value is string => typeof value === 'string'
          && /^(?:#[\da-f]{3,8}|rgba?\([\d.,%\s]+\))$/iu.test(value)
@@ -184,10 +184,10 @@ index 821e745..364f580 100644
    let active = true
    const disposeHandlers = (): void => {
 diff --git a/apps/desktop/tests/main-startup.spec.ts b/apps/desktop/tests/main-startup.spec.ts
-index 3186fa6..08f4520 100644
+index a3e0e0f..525cbd2 100644
 --- a/apps/desktop/tests/main-startup.spec.ts
 +++ b/apps/desktop/tests/main-startup.spec.ts
-@@ -150,6 +150,7 @@ const harness = await vi.hoisted(async () => {
+@@ -151,6 +151,7 @@ const harness = await vi.hoisted(async () => {
      }
      static getAllWindows() { return windows.filter(window => !window.destroyed) }
      setMenu() {}
@@ -195,7 +195,7 @@ index 3186fa6..08f4520 100644
      getContentBounds() { return { x: 0, y: 0, width: 900, height: 650 } }
      setBounds() {}
      setTitle = vi.fn()
-@@ -1270,7 +1271,7 @@ describe('desktop main startup', () => {
+@@ -1278,7 +1279,7 @@ describe('desktop main startup', () => {
          { role: 'toggleDevTools', visible: false, accelerator: 'F12' },
        ])
      } else {

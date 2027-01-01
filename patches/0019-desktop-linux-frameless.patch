@@ -15,7 +15,7 @@ index 0000000..cb18b79
 +  return process.platform === 'linux' && process.env.DSH_DESKTOP_FRAMELESS === '1'
 +}
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index beb26eb..90d8da7 100644
+index bf3da65..b08db45 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
 @@ -41,7 +41,9 @@ import { DesktopBackendController } from './backend-controller.ts'
@@ -78,7 +78,7 @@ index beb26eb..90d8da7 100644
    // Linux draws the caption menubar inside the page; a native menu bar would double that strip.
    // The application menu stays set so its accelerators keep working. Glass mode has no caption,
    // so the menu bar auto-hides instead and Alt reveals it, keeping the menu out of the window's content.
-@@ -443,6 +469,11 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
+@@ -445,6 +471,11 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
  }
  
  async function main(): Promise<void> {
@@ -90,7 +90,7 @@ index beb26eb..90d8da7 100644
    const manifest: unknown = JSON.parse(await readFile(join(app.getAppPath(), 'package.json'), 'utf8'))
    const defaultChannel = typeof manifest === 'object' && manifest !== null
      && 'dshDesktopUpdateChannel' in manifest && manifest.dshDesktopUpdateChannel === 'develop' ? 'develop' : 'stable'
-@@ -919,7 +950,7 @@ async function main(): Promise<void> {
+@@ -921,7 +952,7 @@ async function main(): Promise<void> {
        if (url.pathname === '/' || url.pathname === '/index.html' || url.pathname.startsWith('/assets/')
          || ['/favicon.svg', '/manifest.webmanifest'].includes(url.pathname)) {
          const root = join(resources.dsh, 'node_modules', '@deepseek-ai', 'dsh-web-frontend', 'dist')
@@ -99,7 +99,7 @@ index beb26eb..90d8da7 100644
            ? serveWebDocument(request, root, glassDocument(glassTint()))
            : serveWebDocument(request, root)
        }
-@@ -1432,7 +1463,7 @@ async function main(): Promise<void> {
+@@ -1434,7 +1465,7 @@ async function main(): Promise<void> {
      const items = (): MenuItemConstructorOptions[] => {
        if (process.platform === 'win32') return windowsDevToolsShortcuts
        // The hidden Quit menu item registers Ctrl+Q for the custom Linux caption.
@@ -108,7 +108,7 @@ index beb26eb..90d8da7 100644
        return [{
          label: darwin ? app.name : currentDesktopLocale().messages.application,
          submenu: [...applicationItems(), devToolsF12Shortcut],
-@@ -1508,7 +1539,7 @@ async function main(): Promise<void> {
+@@ -1510,7 +1541,7 @@ async function main(): Promise<void> {
        })
      })
    }
@@ -117,7 +117,7 @@ index beb26eb..90d8da7 100644
      ipcMain.on(DESKTOP_IPC.windowsAppearance, (event, color: unknown, symbolColor: unknown) => {
        if (mainWindow === undefined || event.sender !== mainWindow.webContents
          || event.senderFrame !== mainWindow.webContents.mainFrame) return
-@@ -1517,8 +1548,10 @@ async function main(): Promise<void> {
+@@ -1519,8 +1550,10 @@ async function main(): Promise<void> {
        // Empty colors precede client stylesheet installation; only CSS color values cross IPC.
        const validColor = (value: unknown): value is string => typeof value === 'string'
          && /^(?:#[\da-f]{3,8}|rgba?\([\d.,%\s]+\))$/iu.test(value)
@@ -433,7 +433,7 @@ index 0000000..033f02d
 +  })
 +})
 diff --git a/apps/desktop/tests/main-startup.spec.ts b/apps/desktop/tests/main-startup.spec.ts
-index 76ac0b4..98d7fe8 100644
+index 7430f6a..b64713c 100644
 --- a/apps/desktop/tests/main-startup.spec.ts
 +++ b/apps/desktop/tests/main-startup.spec.ts
 @@ -4,6 +4,7 @@ import type { DesktopNodeRuntime } from '../src/node-environment.ts'

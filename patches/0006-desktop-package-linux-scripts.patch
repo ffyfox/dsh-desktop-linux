@@ -1,5 +1,5 @@
 diff --git a/apps/desktop/package.json b/apps/desktop/package.json
-index 0ba0ffb..a90b120 100644
+index ec73982..ea16405 100644
 --- a/apps/desktop/package.json
 +++ b/apps/desktop/package.json
 @@ -47,6 +47,10 @@
@@ -30,7 +30,7 @@ index 4d6ee21..f49a25c 100644
      ctx.slots.inject('sidebar.brand.name', function* () {
        yield ctx.slots.register({ name: 'sidebar.brand.mark' }, OfficialBrandMark)
 diff --git a/packages/client/ui-brand-official/tests/browser-plugin.client.spec.tsx b/packages/client/ui-brand-official/tests/browser-plugin.client.spec.tsx
-index 4378033..2c6803c 100644
+index 9679216..8ad25af 100644
 --- a/packages/client/ui-brand-official/tests/browser-plugin.client.spec.tsx
 +++ b/packages/client/ui-brand-official/tests/browser-plugin.client.spec.tsx
 @@ -48,13 +48,26 @@ describe('official browser-brand plugin', () => {
@@ -41,7 +41,7 @@ index 4378033..2c6803c 100644
 +  it('fills the brand holes for the local profile Linux release packages use', async () => {
      vi.stubEnv('DSH_CLIENT_BUILD_PROFILE', 'local')
      const subject = await bench()
-     await subject.ctx.use({ inject: [...inject], apply }).await()
+     await subject.ctx.use({ inject: [...inject], apply })
 -    expect(subject.slots.entries('sidebar.brand.mark')).toHaveLength(0)
 -    expect(subject.slots.entries('sidebar.brand.name')).toHaveLength(0)
 -    expect(subject.slots.entries('conversation.hero.frame')).toHaveLength(1)
@@ -53,7 +53,7 @@ index 4378033..2c6803c 100644
 +    Reflect.deleteProperty(process.env, 'DSH_CLIENT_BUILD_PROFILE')
 +    try {
 +      const subject = await bench()
-+      await subject.ctx.use({ inject: [...inject], apply }).await()
++      await subject.ctx.use({ inject: [...inject], apply })
 +      expect(subject.slots.entries('sidebar.brand.mark')).toHaveLength(0)
 +      expect(subject.slots.entries('sidebar.brand.name')).toHaveLength(0)
 +      // The blank-home frame belongs to every build, so it keeps its occupant without a profile.

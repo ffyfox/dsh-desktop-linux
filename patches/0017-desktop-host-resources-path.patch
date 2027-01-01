@@ -1,5 +1,5 @@
 diff --git a/apps/desktop-host/src/index.ts b/apps/desktop-host/src/index.ts
-index 431c5be..6bb5c6c 100644
+index e47ce2b..ea3a754 100644
 --- a/apps/desktop-host/src/index.ts
 +++ b/apps/desktop-host/src/index.ts
 @@ -21,6 +21,18 @@ import { installOperationDiagnostics } from './operation-diagnostics.ts'
@@ -22,7 +22,7 @@ index 431c5be..6bb5c6c 100644
    const runId = randomUUID() as PluginOperationRunId
    const authentication = receiveDesktopSecret(process)
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index 73d597d..4e05f72 100644
+index 1994128..163fd5e 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
 @@ -232,6 +232,8 @@ interface RuntimeResources {
@@ -43,7 +43,7 @@ index 73d597d..4e05f72 100644
  }
  
  function developmentPrimaryRuntime(): string {
-@@ -593,7 +595,14 @@ async function main(): Promise<void> {
+@@ -595,7 +597,14 @@ async function main(): Promise<void> {
      owner => isMandatory() || updateOverlays.input(owner).blocked)
    const backend = new DesktopBackendController((onFailure) => {
      const host = new DesktopHostProcess(
