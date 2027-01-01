@@ -56,9 +56,7 @@ conflicts=('deepseek-harness-desktop')
 options=('!strip' '!debug' '!emptydirs')
 install="$pkgname.install"
 
-# makepkg 的 $CARCH → 上游的构建目标与「未打包目录」名。arm64 的未打包目录带架构后缀是
-# 补丁 0009 定的（electron-builder 以 x64 为默认架构，arm64 那个叫 linux-arm64-unpacked），
-# 与 scripts/verify.sh 里的同名映射一致。
+# makepkg 的 $CARCH 对应的上游目标和 electron-builder 输出目录，与 scripts/verify.sh 一致。
 _dsh_target() {
   case "${CARCH:-x86_64}" in
     x86_64)  printf 'linux-x64' ;;
@@ -94,13 +92,10 @@ source=("$pkgname-$pkgver.tar.gz::https://github.com/deepseek-ai/deepseek-harnes
         '0005-desktop-linux-release-settings.patch'
         '0006-desktop-package-linux-scripts.patch'
         '0007-tests-linux-x64-supported.patch'
-        '0008-desktop-host-runtime-standalone-node.patch'
-        '0009-desktop-packaging-host-runtime.patch'
         '0011-desktop-linux-package-metadata.patch'
         '0012-desktop-build-commit-release-archive.patch'
         '0013-desktop-linux-tray.patch'
         '0016-desktop-linux-caption.patch'
-        '0017-desktop-host-resources-path.patch'
         '0018-desktop-linux-glass-mode.patch'
         '0019-desktop-linux-frameless.patch'
         '0020-desktop-linux-cli-command.patch'
@@ -110,21 +105,18 @@ source=("$pkgname-$pkgver.tar.gz::https://github.com/deepseek-ai/deepseek-harnes
 sha256sums=('4f2dd6102a5fa2819bd2df2ee967b758b6c3d9cb065b8043ac2e121f32ef1b21'
             'cd64cc309604a43ea8e6738eff7edf020e2ab6733b19d3853a1bfcf61cf31f6e'
             '29b0713c0f45c5091f71aae29382c2dd2d24352034fe0b515c6c417a278724b1'
-            'd2762df6bfcfcee0d1f620e1bf8e36542e2824806941337c6ef6c875f710b574'
-            'cb0eaca5396365ed61d0d63414011e7ae84e1804234fb105149a7c62cd2d93f4'
+            'ba96c4e80f22dc531e3b13dc9c743d4f8c13f01bc0d2392dabfbcb0e206d0e5e'
+            'd4e626ad9fdb02cd73b5df6a5ee6925752f586b06e9708e0448e4c857a090025'
             '898571ff1464f68c7ba63cbb000e1eb30bd255e21c0c75dcdc51fa5e76220c4f'
             '6387d89efb7e20f5d62462f4f5d5b2d15344408894d5ec06dc47ee76ca5af0ae'
             '3f4ac89bd73483db043906d8b8ef714388c00db7bf57ff595ec39378d5018fa0'
-            '5e324a03d9d2e949aa8aaac95cf66456abfaa6849c1e5e2f609bc68f518945a4'
-            'ca5f78586e4bf28e46672727b8015bdf475cf344b031d26c424cd7637556fb1c'
             'a3ff4a524a4ebe28551797bd36dab7b7139516e668462f054e616e8a521e3e8f'
             '344ea3db1a2b8c36041dc4d732945524fe7b9953bed272985a00971e9ebb63c6'
-            'a96e4b1d3a7072e2d351570554e577bd4bb9d0eab8f744271ce32255a588bbb6'
-            '20e16b3c0bda51a38bca5164a81a4341f92675ae26ef4717994c051e74547636'
-            'a8ab4f5e6f83fb8e9552ed12d7bb10ca71511f6113e3467f60c491498d2886d5'
-            '83a07b1d648278509ea73c7f40c7c090c52a46044f78c9721b2cc8db98f09a31'
-            '9aa9106b7788202019ac1b24690dd716f332e87102c75bf193cae81fff72ded1'
-            '88266473d53d884cb330e32aad7c6e2bce37a434c8b1eb160b3dae64ccfae39f'
+            '674c46e0afbf5ffa9577196ceed43a9019ab05a5ffba3e9c162feae256732147'
+            'd11756630b652efe123a2de76925b953d96629a331a03499d72cca05f9a219b3'
+            'a5268c65777dbaf6016271c7c89aca44d5dfe93a6e7c33aa0c717a48026c71c1'
+            'e02db409cde602ec6d5b4c7d33d6c53547dc3991182bdf4bff8d2e0b09045741'
+            '0f6d81e8936d425641f9b8e3be8e0c3d806cfa434f052feb585401e993506945'
             'd1153ab7bb1c61ca7f6568b4525f6c3f3c7bf9a9e29af1697f3c02da7dee5322')
 
 # 这两段函数也供 scripts/select-pnpm.sh 调用，摊平后的 PKGBUILD 仍可独立构建。

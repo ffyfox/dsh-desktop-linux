@@ -130,15 +130,12 @@ cd pkgbuild && makepkg -si
 ```
 官方 Electron 壳（apps/desktop）
 ├── 渲染进程 ──── dsh-app:// 协议 ──── 应用 UI
-└── Host 进程 ─── primary-runtime 自带的真 Node ─── 捆绑的 dsh 运行时
-                       └── $DSH_HOME/profiles/desktop
+└── Host 进程 ─── Electron 的 Node 模式 ─── app.asar 中的 dsh
+                     └── $DSH_HOME/profiles/desktop
 ```
 
-三个设计点：
-
-- **Host 跑在真 Node 上，不是 Electron 的 node 模式。** Electron 的 node 模式下 `sharp` 解码会段错误，
-  所以 Linux 的 Host 改走 primary-runtime 自带的 Node。连带地，**Linux 产物的 dsh 目录树不放进 asar**
-  （真 Node 读不了归档），这是安装目录体积偏大的原因。
+- **桌面后台与内置 `dsh` 命令**都由 Electron 启动。x64 沿用上游的 `sharp` 图片处理库，
+  ARM64 使用 ollm 提供的兼容版原生库。随包的独立 Node 仍供命令管理等工具使用。
 - **profile 独占。** 桌面端独占 `$DSH_HOME/profiles/desktop`，会话、设置与凭据仍在 `$DSH_HOME` 根下与 CLI 共享。若想复用 `web` 的配置，退出桌面端后把 `$DSH_HOME/profiles/web` 复制或改名过去即可；也可通过符号链接共用该目录，但两边会互相改写，版本跨度较大时可能出现未知问题。
 - **沙箱。** 内核支持非特权 user namespace 时走 namespace 沙箱；不支持才退回 setuid `chrome-sandbox`。AppImage 在启动时探测，deb / rpm / Arch 包在安装脚本里判断。
 

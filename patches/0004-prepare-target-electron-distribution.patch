@@ -1,140 +1,68 @@
 diff --git a/apps/desktop/scripts/prepare-dsh.ts b/apps/desktop/scripts/prepare-dsh.ts
-index ab38e47..5e1670d 100644
+index ab38e47..f4e3830 100644
 --- a/apps/desktop/scripts/prepare-dsh.ts
 +++ b/apps/desktop/scripts/prepare-dsh.ts
-@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto'
- import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
- import { tmpdir } from 'node:os'
- import { delimiter, join, relative, resolve } from 'node:path'
--import { desktopNodeEnvironment } from '../src/node-environment.ts'
-+import { desktopNodeEnvironment, desktopNodeRuntime } from '../src/node-environment.ts'
- import { createRuntimeProjectMetadata } from '../src/project-manager.ts'
- import { DESKTOP_HOST_PROTOCOL_VERSION } from '../src/host-protocol.ts'
- import { parseDesktopRelease, type DesktopRelease } from '../src/release.ts'
-@@ -39,7 +39,6 @@ import { verifyAppCastHelper } from './verify-app-cast-helper.ts'
- import { buildCuaAnimator } from './build-cua-animator.ts'
- import { verifyWindowsCuaHelper } from './verify-windows-cua-helper.ts'
- import { readCuaApplication } from '../../../scripts/cua-helper/payload.ts'
--import { downloadRuntimeNpmPackage } from '../../../scripts/primary-runtime/prepare.ts'
- import { selectOfficeEngine } from '../../../scripts/libreoffice-packages.mjs'
- 
- const APP_ROOT = resolve(import.meta.dirname, '..')
-@@ -54,6 +53,7 @@ const TARGET = desktopTargetPlatform(resolveDesktopBuildTarget())
- const NODE = preparedElectronExecutable(BUILD_PATHS.electron, TARGET.platform)
- // A Windows host may not run the target CPU, so pnpm runs under the workspace Electron of the same release.
- const BUILD_NODE = TARGET.platform === 'win32' ? createRequire(import.meta.url)('electron') as string : NODE
-+const HOST_RUNTIME = desktopNodeRuntime(TARGET.platform, BUILD_NODE, join(RUNTIME_ROOT, 'primary-runtime'))
- const PNPM = join(RUNTIME_ROOT, 'primary-runtime', 'dependencies', 'pnpm', 'bin', 'pnpm.mjs')
- 
- function manifestVersion(path: string, subject: string): string {
-@@ -87,7 +87,7 @@ function runPnpm(args: readonly string[]): Promise<void> {
-     const userConfig = join(config, 'npmrc')
-     mkdirSync(config, { recursive: true })
-     writeFileSync(userConfig, '')
--    const child = spawn(BUILD_NODE, [
-+    const child = spawn(HOST_RUNTIME.executable, [
-       '--expose-internals',
-       PNPM,
-       `--config.registry=${registry}`,
-@@ -110,7 +110,7 @@ function runPnpm(args: readonly string[]): Promise<void> {
-         NPM_CONFIG_STORE_DIR: STORE_ROOT,
-         NPM_CONFIG_USERCONFIG: userConfig,
-         npm_config_arch: TARGET.arch,
--        ...desktopNodeEnvironment(BUILD_NODE, join(RUNTIME_ROOT, 'bin'), {}),
-+        ...desktopNodeEnvironment(HOST_RUNTIME, join(RUNTIME_ROOT, 'bin'), {}),
-         PATH: `${join(RUNTIME_ROOT, 'bin')}${delimiter}${process.env.PATH ?? ''}`,
-         XDG_CACHE_HOME: join(PNPM_BUILD_STATE, 'cache'),
-         XDG_CONFIG_HOME: config,
-@@ -162,13 +162,6 @@ async function main(): Promise<void> {
-         recursive: true, dereference: true,
-         filter: source => desktopRuntimeFileExclusion(relative(modules, source), target, officeEngine) === undefined,
-       })
--      if (targetName === 'linux-x64') {
--        await downloadRuntimeNpmPackage({
--          name: '@janhapke/sharp-electron', version: '0.35.4-electron.1',
--          url: 'https://registry.npmjs.org/@janhapke/sharp-electron/-/sharp-electron-0.35.4-electron.1.tgz',
--          integrity: 'sha512-a8G1T2Cs+SND8Be61gJspHNoUXXVQujbfnHr1+a6IxsPgDNSId58LjiL+HMPg0pCxyMY7aC8U/INRWRp7G7RXQ==',
--        }, join(DSH_OUTPUT_ROOT, 'node_modules', 'sharp'), BUILD_PATHS.downloads)
--      }
+@@ -168,6 +168,28 @@ async function main(): Promise<void> {
+           url: 'https://registry.npmjs.org/@janhapke/sharp-electron/-/sharp-electron-0.35.4-electron.1.tgz',
+           integrity: 'sha512-a8G1T2Cs+SND8Be61gJspHNoUXXVQujbfnHr1+a6IxsPgDNSId58LjiL+HMPg0pCxyMY7aC8U/INRWRp7G7RXQ==',
+         }, join(DSH_OUTPUT_ROOT, 'node_modules', 'sharp'), BUILD_PATHS.downloads)
++      } else if (targetName === 'linux-arm64') {
++        // Install the Electron-compatible native packages under the @img names resolved by sharp.
++        for (const artifact of [
++          {
++            name: 'sharp', version: '0.35.6',
++            url: 'https://registry.npmjs.org/sharp/-/sharp-0.35.6.tgz',
++            integrity: 'sha512-6MTx2/BiKtKIqmYG49Rovjaw9pSk/CM8w4Dy6gMCPFKw+ZpK/icwIJQnEGlkIzCR+HS4arUBzxNM6sE9CgNyeA==',
++          },
++          {
++            name: '@img-custom/sharp-linux-arm64', version: '0.35.6-glib.2',
++            url: 'https://registry.npmjs.org/@img-custom/sharp-linux-arm64/-/sharp-linux-arm64-0.35.6-glib.2.tgz',
++            integrity: 'sha512-LEJ+XIHSMvZ2hwZ9QdglmH9N6k+imdzLEYCsBzr1R833j2Ocw/iOOwYtR4qRsS+qs9dhCo90EDKffmWhIl105g==',
++          },
++          {
++            name: '@img-custom/sharp-libvips-linux-arm64', version: '1.3.5-glib.1',
++            url: 'https://registry.npmjs.org/@img-custom/sharp-libvips-linux-arm64/-/sharp-libvips-linux-arm64-1.3.5-glib.1.tgz',
++            integrity: 'sha512-G/8jaaZVtwlYhjWg23AIgh4LJm6kSUlrhZXjb49e6hRS3dHG0LnELNfOUY7aIXs2wvF6Swm8lCpXzTXLWnMdRA==',
++          },
++        ]) {
++          const name = artifact.name.replace('@img-custom/', '@img/')
++          await downloadRuntimeNpmPackage(artifact, join(DSH_OUTPUT_ROOT, 'node_modules', name), BUILD_PATHS.downloads)
++        }
+       }
      })
      writeFileSync(join(DSH_OUTPUT_ROOT, 'package.json'), `${JSON.stringify({
-       name: '@deepseek-ai/dsh-desktop-runtime', private: true, version: release.version, type: 'module',
-@@ -205,7 +198,7 @@ async function main(): Promise<void> {
-     })
-     const descriptor = await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'runtime:verify-before-smoke', () => verifyDesktopRuntime(DSH_OUTPUT_ROOT, release.version, target))
-     if (!process.argv.includes('--defer-runtime-smoke')) {
--      await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'runtime:smoke', () => smokePreparedRuntime(DSH_OUTPUT_ROOT, NODE, RUNTIME_ROOT, descriptor))
-+      await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'runtime:smoke', () => smokePreparedRuntime(DSH_OUTPUT_ROOT, HOST_RUNTIME, RUNTIME_ROOT, descriptor))
-       await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'runtime:verify-after-smoke', () => verifyDesktopRuntime(DSH_OUTPUT_ROOT, release.version, target))
-     }
-   } catch (error) {
-diff --git a/apps/desktop/scripts/prepare-runtime.ts b/apps/desktop/scripts/prepare-runtime.ts
-index cd3df0e..2bec0b9 100644
---- a/apps/desktop/scripts/prepare-runtime.ts
-+++ b/apps/desktop/scripts/prepare-runtime.ts
-@@ -10,6 +10,7 @@ import extractZip from 'extract-zip'
- import { readPrimaryRuntime } from '../../../packages/skill/tool-workspace-dependencies/src/index.ts'
- import { isFocusPatchSupported, patchElectronDistribution } from '../packaging/electron-focus-patch/patch.ts'
- import { desktopTargetPlatform, preparedElectronExecutable, resolveDesktopBuildTarget, resolveDesktopTargetBuildPaths } from './desktop-build-paths.mjs'
-+import { desktopNodeRuntime } from '../src/node-environment.ts'
- import { packagingStep } from './packaging-step.mjs'
- import { preparePrimaryRuntime } from './prepare-primary-runtime.ts'
- import { prepareDesktopCli } from './prepare-cli.ts'
-@@ -68,19 +69,25 @@ async function main(): Promise<void> {
-   mkdirSync(RUNTIME_ROOT, { recursive: true })
-   const preparePrimary = () => packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'prepare:primary-runtime',
-     () => preparePrimaryRuntime({ deferSmoke: values['defer-primary-runtime-smoke'] }))
--  let nodeVersion: string
-+  let electronNodeVersion: string
-   if (target.platform === 'win32') {
-     const [electron, primary] = await Promise.allSettled([prepareElectron(target), preparePrimary()])
-     if (electron.status === 'rejected') throw electron.reason
-     if (primary.status === 'rejected') throw primary.reason
--    nodeVersion = electron.value
-+    electronNodeVersion = electron.value
-   } else {
--    nodeVersion = await prepareElectron(target)
-+    electronNodeVersion = await prepareElectron(target)
-     await preparePrimary()
-   }
-   const { pnpm } = await readPrimaryRuntime(join(RUNTIME_ROOT, 'primary-runtime'))
-   if (pnpm === undefined) throw new Error('desktop runtime: primary-runtime manifest has no pnpm version')
-   await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'prepare:cli', async () => { prepareCli(target) })
-+  // The recorded version is the one the payload runs under, which is the primary runtime's standalone
-+  // Node where it hosts the payload and Electron's Node mode everywhere else.
-+  const hostRuntime = desktopNodeRuntime(target.platform,
-+    preparedElectronExecutable(BUILD_PATHS.electron, target.platform), join(RUNTIME_ROOT, 'primary-runtime'))
-+  const nodeVersion = hostRuntime.electron ? electronNodeVersion
-+    : execFileSync(hostRuntime.executable, ['-p', 'process.versions.node'], { encoding: 'utf8' }).trim()
-   writeFileSync(join(RUNTIME_ROOT, 'versions.json'), `${JSON.stringify({
-     schemaVersion: 1,
-     node: nodeVersion,
 diff --git a/apps/desktop/scripts/runtime-file-policy.ts b/apps/desktop/scripts/runtime-file-policy.ts
-index 6eaaebe..76f7a04 100644
+index 6eaaebe..0718217 100644
 --- a/apps/desktop/scripts/runtime-file-policy.ts
 +++ b/apps/desktop/scripts/runtime-file-policy.ts
-@@ -23,9 +23,6 @@ export function desktopRuntimeFileExclusion(
+@@ -23,7 +23,8 @@ export function desktopRuntimeFileExclusion(
    const packageParts = parts.slice(parts.lastIndexOf('node_modules') + 1)
    const nameParts = packageParts[0]?.startsWith('@') ? 2 : 1
    const name = packageParts.slice(0, nameParts).join('/')
 -  if (target.platform === 'linux' && target.arch === 'x64' && ['sharp', '@img/sharp-linux-x64', '@img/sharp-libvips-linux-x64'].includes(name)) {
--    return 'replaced by the Linux Electron sharp distribution'
--  }
++  if (target.platform === 'linux' && (target.arch === 'x64' || target.arch === 'arm64')
++    && ['sharp', `@img/sharp-linux-${target.arch}`, `@img/sharp-libvips-linux-${target.arch}`].includes(name)) {
+     return 'replaced by the Linux Electron sharp distribution'
+   }
    const entry = packageParts.slice(nameParts).join('/')
-   if (name === '@deepseek-ai/dsh-cua-macos' && entry.startsWith('native/bin/')) {
-     const platform = packageParts[nameParts + 2]
 diff --git a/apps/desktop/tests/runtime-file-policy.spec.ts b/apps/desktop/tests/runtime-file-policy.spec.ts
-index 99e6778..21b057c 100644
+index 99e6778..f20ee48 100644
 --- a/apps/desktop/tests/runtime-file-policy.spec.ts
 +++ b/apps/desktop/tests/runtime-file-policy.spec.ts
-@@ -8,8 +8,8 @@ import { runtimeFixture } from './runtime-fixture.ts'
+@@ -8,9 +8,13 @@ import { runtimeFixture } from './runtime-fixture.ts'
  
  const windows = { platform: 'win32' as const, arch: 'x64' }
  
 -it.each(['sharp', '@img/sharp-linux-x64', 'plugin/node_modules/@img/sharp-libvips-linux-x64'])('replaces %s only in the Linux x64 payload', (path) => {
 -  expect(desktopRuntimeFileExclusion(path, { platform: 'linux', arch: 'x64' }, 'linux-x64-glibc')).toBeDefined()
-+it.each(['sharp', '@img/sharp-linux-x64', 'plugin/node_modules/@img/sharp-libvips-linux-x64'])('keeps %s for the standalone Linux Node runtime', (path) => {
-+  expect(desktopRuntimeFileExclusion(path, { platform: 'linux', arch: 'x64' }, 'linux-x64-glibc')).toBeUndefined()
-   expect(desktopRuntimeFileExclusion(path, windows, 'win32-x64')).toBeUndefined()
+-  expect(desktopRuntimeFileExclusion(path, windows, 'win32-x64')).toBeUndefined()
++it.each(['x64', 'arm64'])('replaces only the Linux %s sharp packages', arch => {
++  const target = { platform: 'linux' as const, arch }
++  for (const path of ['sharp', `@img/sharp-linux-${arch}`, `plugin/node_modules/@img/sharp-libvips-linux-${arch}`]) {
++    expect(desktopRuntimeFileExclusion(path, target, 'wasm')).toBeDefined()
++    expect(desktopRuntimeFileExclusion(path, windows, 'win32-x64')).toBeUndefined()
++  }
++  expect(desktopRuntimeFileExclusion('@img/colour', target, 'wasm')).toBeUndefined()
  })
  
+ it('excludes the ARM64 Koffi import library but keeps its binding', () => {

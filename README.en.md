@@ -133,17 +133,14 @@ Supports `x86_64` and `aarch64` (must be built natively on the target architectu
 ```
 Official Electron shell (apps/desktop)
 ├── renderer ──── dsh-app:// protocol ──── application UI
-└── Host process ─── real Node from primary-runtime ─── bundled dsh runtime
-                          └── $DSH_HOME/profiles/desktop
+└── Host process ─── Electron in Node mode ─── dsh in app.asar
+                      └── $DSH_HOME/profiles/desktop
 ```
 
-Three design points:
-
-- **The Host runs on a real Node, not Electron's node mode.** Under Electron's
-  node mode `sharp` segfaults while decoding, so on Linux the Host uses the Node
-  bundled in primary-runtime. Consequently **Linux artifacts do not put the dsh
-  tree into an asar** (a real Node cannot read inside an archive), which is why
-  the installed directory is large.
+- **The desktop Host and bundled `dsh` command** both run under Electron.
+  x64 uses upstream's choice of `sharp` for image processing. ARM64 uses
+  Electron-compatible native libraries from ollm. The bundled standalone Node
+  still runs tools such as the command manager.
 - **Exclusive profile.** The desktop app owns `$DSH_HOME/profiles/desktop` exclusively, while sessions, settings, and credentials still live at the root of `$DSH_HOME` shared with the CLI. To reuse your `web` configuration, quit the desktop app and copy or rename `$DSH_HOME/profiles/web` into place; sharing the directory via a symlink also works, but both sides will write to it and unknown issues may occur across larger version gaps.
 - **Sandboxing.** Where the kernel supports unprivileged user namespaces, the renderer uses the namespace sandbox; otherwise it falls back to a setuid `chrome-sandbox`. The AppImage probes this at launch, and the deb / rpm / Arch packages check it in their install scripts.
 

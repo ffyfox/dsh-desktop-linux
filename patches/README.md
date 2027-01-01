@@ -2,34 +2,29 @@
 
 按文件名顺序应用（见 `scripts/apply-patches.sh`），全部相对上游 `361c7c02f1cdfd9afb63042cbbdf7f909d127754`（tag `dsh-v0.4.1-alpha.2`）。
 
-组织约定：**一条改动只属于一个补丁**。每个补丁都是相对同一个基线的独立 diff，改动互不重复、
-按编号应用（顺序依赖见下）。补丁由 `git diff -- <files>` 从开发工作树生成；**一个文件可以被
-多个补丁触及**，此时必须按「基线 + 只有这一个补丁」的隔离树取 diff，否则会把另一个补丁的
-hunk 一起带进来。
+**一条改动只属于一个补丁。** 在隔离树中从上游基线开始，按顺序应用所需的前序补丁，
+再用 `git diff -- <files>` 提取本次增量。这样即使多份补丁修改同一个文件，也不会重复收录。
 
-**`0017`、`0018`、`0019` 与 `0020` 是这条约定的四个已知例外。**
+例如，托盘补丁（`0013`）在 `0003` 的打包配置上增加托盘图标。标题栏（`0016`）、
+玻璃模式（`0018`）、无边框模式（`0019`）和命令管理（`0020`）都涉及 `src/main.ts`
+或 `tests/main-startup.spec.ts`。`apply-patches.sh --check` 从上游 HEAD 建临时索引按序试打，
+`check-static.sh --with-upstream` 比较 Git 与 GNU patch 生成的源码树。
 
-`0017` 的 5 个文件（`src/node-environment.ts`、`src/main.ts`、`tests/host-process.spec.ts`、
-`tests/node-environment.spec.ts`、`desktop-host/src/index.ts`）全部也属于 `0008`，而且它的 diff 上下文含
-`0008` 新增的行（`resourcesPath?: string` 紧挨着 `0008` 加的 `readonly electron: boolean`），所以它单独
-打在干净基线上会直接 reject，只有排在 `0008` 之后才成立 —— 现有系列靠「按文件名顺序」恰好满足。
-重生这类补丁要走两阶段：先在「新基线 + 前置补丁」上重算，再叠它自己的增量。
+**本地验证（0.4.1-alpha.2，`361c7c02`）**
 
-`0018` 同理：18 个文件里 4 个（`src/main.ts`、`src/preload-caption.ts`、`tests/main-startup.spec.ts`、
-`tests/preload-windows.client.spec.ts`）已属于 `0008` / `0016`（0.4.0 起 Linux caption preload 拆到 `preload-caption.ts`，
-原 `preload-windows.ts` 只留 Windows），`preload-caption.ts` 的 hunk 紧接 `0016` 放宽平台门后的内容，所以它也只有排在 `0016` 之后才成立；另外 14 个是本系列第一次触及
-（`src/glass-mode.ts`、`src/glass-document.ts`、`src/web-document.ts`、`tests/glass-mode.spec.ts`、
-`tests/glass-document.spec.ts`、`tests/web-document.spec.ts`，以及 `packages/client/ui-layout` 的
-`AppFrame.tsx` / `AppFrame.module.css` / `tests/app-frame.client.spec.tsx`、`packages/client/ui-sidebar`
-的 `SidebarRoot.tsx` / `SidebarRoot.module.css` / `tests/sidebar-root.client.spec.tsx`，以及 `ui-plugin-manager` / `ui-schedule` 的两个页面样式表
-`src/client/PluginManagerPage.module.css` / `src/client/TaskManagerPage.module.css`），
-其中 4 个是新增文件。`0019` 共用 `src/main.ts`、`src/preload-caption.ts`、`src/welcome-window.ts`、`tests/main-startup.spec.ts`、
-`tests/preload-windows.client.spec.ts`、`tests/welcome-window.spec.ts` 与 `packages/client/ui-sidebar/src/client/SidebarRoot.module.css`，同样依赖于前序补丁落位；`0020` 共用 `scripts/prepare-runtime.ts`、`src/main.ts` 与 `tests/main-startup.spec.ts`，同样依赖于前序补丁落位。`apply-patches.sh --check` 从上游 HEAD 建立临时索引，按编号顺序试打整套补丁，不读取工作树改动。双路线验证仍走 `check-static.sh --with-upstream`。
+- 14 个补丁用 Git 和 GNU patch 应用后的源码树逐字节一致。`makepkg --verifysource` 16 项全部通过。
+- x64 的 AppImage、deb、rpm 均已构建并解包验证。三种格式中的内置 CLI、PNG 解码和 SVG 文字渲染均通过。
+  `verify.sh --all --runtime` 通过 41 项，0 项失败。因本机没有服务监听 3080 端口，跳过 1 项共存检查。
+- 上游桌面单测 2,501 项通过、47 项跳过，其他相关模块单测 1,869 项和本仓脚本单测 24 项全部通过。
+- ARM64 在 x64 上验证了图片库替换、文件校验值及 ELF 架构。桌面包仍需在 ARM64 上原生构建和运行。
 
-已验证（0.4.1-alpha.2，`361c7c02`）：17 个补丁中 8 个逐字节不变。`makepkg --verifysource` 19/19 通过。`build.sh --all` 6 分 30 秒出齐 AppImage / deb / rpm，payload 冒烟通过。`./scripts/verify.sh --all --runtime` 为 **51 通过 / 10 跳过 / 0 失败**。
-上游桌面单测（`apps/desktop/tests`、`apps/desktop-host/tests`）共 191 个文件，用例 2,506 通过 / 47 跳过 / 0 失败。
-补丁波及的包外单测共 74 个文件，用例 1,869 通过 / 0 跳过 / 0 失败。
-本仓脚本单测 `tests/` 共 2 个文件，24/24 通过。
+**`0008`、`0009`、`0017` 已退役，编号保留。** Host、打包冒烟和内置 CLI 均沿用上游 Electron
+的 Node 模式。Host 可直接读取 `process.resourcesPath`，插件可据此定位 `app.asar/dsh`，
+无需额外传递 `DSH_DESKTOP_RESOURCES_PATH`。
+
+`0010` 已退役：上游 0.3.0 的 `electron-builder-config` 对「非 Windows 的 unsigned 构建」直接跳过策略，
+`validateDesktopPackageEnvironment` 也在 Linux unsigned 时提前返回，因此不再需要 `desktopPlatformEmbedsPolicy()`。
+编号不复用。
 
 **编号 `0014` 已作废，空号不复用。** 它当年把 lockfile 里 electron 的解析从 44.0.0 提到 44.4.5
 （那个版本的 Linux 托盘在 KDE 与 GNOME 下都注册不上）；0.2.1-alpha.2 的 lockfile 自己解析到 44.7.0，
@@ -50,24 +45,24 @@ hunk 一起带进来。
 |---|---|---|
 | `0001-desktop-target-model-add-linux-x64.patch` | `desktop-build-paths.{mjs,d.mts}`、`apps/desktop-publisher/src/desktop-auto-update-environment.{mjs,d.mts}`、`apps/desktop-publisher/src/desktop-publish-targets.ts`、`apps/desktop/scripts/desktop-publication-summary.ts`、`retain-desktop-ci.ts` | 上游 0.3.0 已原生支持 `linux-x64`；本补丁只补 `linux-arm64`：target 白名单/联合类型、publisher 的 payload 文件名与发布资格、publication summary 的安装包后缀，以及 `retain-desktop-ci.ts` 中 `route.target` 与保留清单 `target` 的类型收窄（`linux-arm64` 是本地构建目标，不走上游发布路由）。不再新增 `desktopElectronExecutablePath()`——上游的 `preparedElectronExecutable()` 已覆盖 Linux |
 | `0002-package-target-add-linux-x64.patch` | `package-target.ts`、`desktop-upload-plan.ts` | 打包目标表与上传计划只补 `linux-arm64`；宿主守卫改为「宿主架构 == 目标架构」（上游的 Linux 守卫写死 x64；交叉构建在 prepare 阶段即需执行目标平台的 Electron / Node / Python，必须原生构建） |
-| `0003-electron-builder-linux-configuration.patch` | `electron-builder-config.mjs`、`electron-builder.config.d.mts`、`tests/installer-packaging.spec.ts` | 上游 0.3.0 的 Linux 块只到 AppImage（`executableName`、`executableArgs`、`icon-windows.png`、`category`、`toolsets.appimage`）；本补丁补 deb/rpm 目标与 `packageName`/`packageCategory`/`depends`、`linux.synopsis`、maintainer/homepage、`DSH_DESKTOP_TARGET_FORMATS` 选择器、`syncDesktopName`、SVG 图标（单个 PNG 会被原样装进 `hicolor/1024x1024/apps`，部分发行版不声明该目录；SVG 落到 `hicolor/scalable/apps`）、Linux 关 asar，并把 `executableArgs: []` 移到 `appImage` 作用域（避免 fpm 的 Exec 行多一个空格）；单测对着 `FpmTarget.getDefaultDepends()` 核依赖数组 |
-| `0004-prepare-target-electron-distribution.patch` | `prepare-dsh.ts`、`prepare-runtime.ts`、`runtime-file-policy.ts`、`tests/runtime-file-policy.spec.ts` | `prepare-runtime.ts` 保留上游 `electron-focus-patch` 对 Electron 二进制的修补（Linux 仅 x64）及随后对内置 Node 的探测。Linux 另探测 `primary-runtime` 的独立 Node，把后者的版本写入 `versions.json` 的 `node` 字段。`prepare-dsh.ts` 的打包期 pnpm 与冒烟同样使用 `desktopNodeRuntime` 选出的 Host 运行时。Linux 保留 `sharp` / `@img/sharp-*` 原生包（上游原本替换为 Electron sharp，standalone Node 下无法加载） |
+| `0003-electron-builder-linux-configuration.patch` | `electron-builder-config.mjs`、`electron-builder.config.d.mts`、`tests/installer-packaging.spec.ts` | 增加 deb/rpm 目标、包元数据、依赖和 `DSH_DESKTOP_TARGET_FORMATS` 格式选择，改用可缩放的 SVG 图标。保留上游 ASAR 布局，按目标架构解包 `landlock-run`，让系统能直接执行该文件。单测覆盖 ASAR、解包路径和 fpm 依赖 |
+| `0004-prepare-target-electron-distribution.patch` | `prepare-dsh.ts`、`runtime-file-policy.ts`、`tests/runtime-file-policy.spec.ts` | 将上游的 Linux sharp 替换规则扩展到 ARM64。复制依赖时排除标准 sharp 及对应架构的原生包，避免与 Electron 加载的 GLib 冲突。x64 仍用上游的 `@janhapke/sharp-electron` |
 | `0005-desktop-linux-release-settings.patch` | `desktop-toolchain-preflight.ts` | 只剩 `rpmbuild` 预检：本次构建选了 rpm 才在打包最前面探 `rpmbuild`。上游 0.3.0 的 `--unsigned` 路径改用 `localUnsignedPackageEnvironment`，不再读 `.env.linux`；原先的 `.env.linux` 模板、Linux 白名单、策略 origin 与包元数据校验均已由上游覆盖或移入 `0003`/`0011` |
 | `0006-desktop-package-linux-scripts.patch` | `apps/desktop/package.json`、`scripts/client-build-environment{,.host.spec}.ts`、`packages/client/ui-brand-official/src/client/index.ts` 与其单测 | 上游已占用 `package:linux:x64` / `:local`；本补丁补 `package:linux:{x64,arm64}:unsigned` 与 `:unsigned:dir`（避开命名冲突），并保留未签名 Linux 包的官方品牌层适配（见下）。品牌单测跟随 Cordis `Fiber.then` 调整，改用 `await subject.ctx.use(...)` 注册插件 |
 | `0007-tests-linux-x64-supported.patch` | `apps/desktop/tests/{desktop-build-paths,package-target}.spec.ts`、`apps/desktop-publisher/tests/desktop-auto-update-environment.spec.ts` | 上游已测试 `linux-x64`；本补丁只补 `linux-arm64` 的目标解析、打包目标与未打包目录断言 |
 
 `0006` 同时负责未签名 Linux 包的品牌层：`package:linux:*:unsigned*` 脚本一律走 `--unsigned`（上游的 `package:linux:x64` / `:local` 原样保留），上游会让未签名包改用 `build --profile local`，若不调整会使侧栏与窗口标题呈现为「本地构建」。因此 `scripts/client-build-environment.ts` 在 `local` profile 补上 `DSH_CLIENT_TITLE`（复用 `OFFICIAL_CLIENT_BUILD_ENVIRONMENT` 常量），`ui-brand-official` 的守卫从「不是 `official` 就返回」改为「**没有**选 profile 才返回」（未选 profile 的纯 web 构建仍留空）；构建记录本身仍保持 `DSH_CLIENT_BUILD_PROFILE: local`，不冒充 `official`，不影响 `pack-local-packages` 与打包记录配对校验。
 
-## 让 Host 跑在真 Node 上（0008–0009）
+### ARM64 图片处理（0004）
 
-| 补丁 | 覆盖文件 | 内容 |
-|---|---|---|
-| `0008-desktop-host-runtime-standalone-node.patch` | `src/node-environment.ts`、`src/host-process.ts`、`src/main.ts`、`desktop-host/src/{index,cli}.ts`、`scripts/node-bin/node`、8 个 spec/e2e | 引入 `DesktopNodeRuntime`；Linux 上 Host 走 primary-runtime 的真 Node（Host 入口把 `process.argv[4]` 记进 `DSH_PRIMARY_RUNTIME`，`runtimeArchivePath()` 位于 `cli.ts`）；`desktop-host/src/{index,cli}.ts` 与 `desktop-cli.spec.ts` 在独立 Node 下改传 `DSH_DESKTOP_NODE_ELECTRON: '0'`，`ELECTRON_RUN_AS_NODE` 只在真 Electron 运行时下设置；node shim 缺 `DSH_DESKTOP_NODE_EXECUTABLE` 时报错退出 78（不再静默 `exec` 空路径，那会打成 `line 6: exec: : not found` 的 exit 127）；`dsh` CLI 在「真目录树」布局下按 `resources/runtime` 找 supportDir（关掉 asar 后原来那段推导会落到 `resources/app/runtime`，见「注意」）。`main.ts` 通过 `desktopNodeRuntime()` 选择 Host 运行时，保留上游在 Host 环境中展开的 `installationDirectoryEnvironment(...)`。Host 入口与 `desktop-host.e2e.ts` 的测试替身沿用 Cordis 4.3.1-alpha.1 的 `ctx.use()`。`desktopNodeEnvironment()` 的第一个参数从可执行文件字符串改为 `DesktopNodeRuntime` 对象，8 个相关 spec/e2e（含 `shared-texture-channel.spec.ts`）里 `DesktopHostProcess` 的 `node` 参数与断言同步更新 |
-| `0009-desktop-packaging-host-runtime.patch` | `scripts/dev.ts`、`scripts/smoke-{runtime,prepared-runtime,packaged-runtime}.ts`、`scripts/sign-primary-runtime.ts`、`tests/fixtures/{runtime-payload-smoke,pnpm-smoke}.mjs`、`tests/{prepared-runtime-smoke,smoke-runtime}.spec.ts` | 上游 0.3.0 已有 `unpackedDesktopPaths()`；本补丁在 `smoke-packaged-runtime` 里用它定位未打包目录，Linux 改读 `resources/app`（关 asar 后的真实目录树）并用 `desktopNodeRuntime` 冒烟；`pnpm-smoke` 允许 standalone Node（Linux 没有 `process.versions.electron`）；`dev.ts` 保留上游对 Electron 内置 Node 版本与架构的联合探测，按 Electron 架构选择 `electron-focus-patch`。Linux 先准备 `primary-runtime`，再单独探测其 Node 版本写入开发项目的 `release.nodeVersion`。`smoke-runtime.spec.ts` 沿用 Cordis 4.3.1-alpha.1 的 `ctx.use()` 注册服务 |
+ARM64 在打包阶段使用 `sharp@0.35.6`、`@img-custom/sharp-linux-arm64@0.35.6-glib.2` 和
+`@img-custom/sharp-libvips-linux-arm64@1.3.5-glib.1`（libvips 8.18.8）。后两项由
+[ollm](https://github.com/ollm/sharp-custom) 提供。上游下载器校验每个 npm 包的 SHA-512、名称和版本，
+按 sharp 查找的 `@img/` 路径安装原生包。上游工作区和锁文件保持原样。
 
-`0010` 已退役：上游 0.3.0 的 `electron-builder-config` 对「非 Windows 的 unsigned 构建」直接跳过策略，
-`validateDesktopPackageEnvironment` 也在 Linux unsigned 时提前返回，因此不再需要 `desktopPlatformEmbedsPolicy()`。
-编号不复用。
+升级时要一起核对三份包。`verify.sh` 用随包 Electron 从 `app.asar` 加载模块，验证 PNG 往返和
+带文字的 SVG 渲染，并从 `/proc/self/maps` 核对实际加载路径。旧版 ollm 组合在 Debian 11 上
+能解码 PNG，渲染 SVG 时却会因缺少 `g_memdup2` 退出。更新原生库时应在旧版 GLib 上复测。
 
 ## 产物与包元数据（0011–0012）
 
@@ -127,15 +122,6 @@ Chromium 的 undo 栈）。测试上 `main-startup.spec.ts` 的平台菜单用�
 现在 600x729 全给页面（`useContentSize` 在隐藏菜单栏后不重算外框尺寸）。
 第一版 `0016` 没有那个守卫，在 Linux 上主进程会抛 `Titlebar overlay is not enabled` 并弹异常框，
 表现为「窗口在、Host 不启动」，原因与排查见「注意」。
-
-## 让插件市场认得宿主版本（0017）
-
-| 补丁 | 覆盖文件 | 内容 |
-|---|---|---|
-| `0017-desktop-host-resources-path.patch` | `src/node-environment.ts`、`src/main.ts`、`desktop-host/src/index.ts`、2 个 spec | Linux 的 Host 跑在 primary-runtime 的真 Node 上（0008），进程里没有 Electron 的 `process.resourcesPath`，dsh-market 的宿主探测（`dshHostInfo()`，靠它认出 `resources/app/dsh/node_modules/@deepseek-ai/dsh`）两路全落空 → 市场全程「宿主版本未知」。现在 shell 把打包安装的 resources 根随 `DesktopNodeRuntime.resourcesPath` 交给 Host（`desktopNodeEnvironment()` 只对 standalone 运行时展开成 `DSH_DESKTOP_RESOURCES_PATH`），Host 入口在 Electron 之外把它回填成 `process.resourcesPath` —— dsh-market 的 Electron 探测分支原样命中，#778 的嵌套候选天然覆盖本布局。Electron 自带的值优先。`main.ts` 沿用上游的 `installationDirectoryEnvironment(...)`，它只为打包后的 Windows 应用设置 `DSH_DESKTOP_INSTALLATION_DIRECTORY`，与 Linux 的资源路径传递互不影响 |
-
-`0017` 的每个文件也属于 `0008`，且它的 diff 上下文含 `0008` 新增的行，所以**只有排在 `0008` 之后才成立**
-（见开头那条例外）。
 
 ## 让 Linux 也用上「玻璃」布局（0018）
 
@@ -263,11 +249,14 @@ Hyprland 那张表里欢迎窗是 620×720、KDE 是 600×700 —— 同一个 `
 Debian 13 纯 X11（GNOME 48 / Xorg，0.3.0-rc.5 AppImage，1280×820，Depth 32，`_GTK_FRAME_EXTENTS=16, 16, 10, 32`）复核：拖拽 caption 条（`(320,146)` → `(428,218)`）、双击最大化（`1920×1048`）与再双击还原（`(428,218)`）均正常；窗口按钮同样跟随 GTK 装饰布局（默认 `appmenu:close` 为单关闭钮 `env(titlebar-area-width)` = 1241，改为 `:minimize,maximize,close` 后呈现右置三按钮 `env(titlebar-area-width)` = 1167，改为 `close,minimize,maximize:` 后呈现左置三按钮 `env(titlebar-area-x)` = 113、`env(titlebar-area-width)` = 1167，切换钮 x=125、菜单 x=161，均无重叠）。
 左置按钮复验（0.2.2-rc.5 `--dir` 构建，1280×820，隔离 keyfile）：Hyprland 0.57.2 / Wayland（`adw-gtk3`）下 `close,minimize,maximize:` 测得 `env(titlebar-area-x)` = 113（覆盖层宽 1167 / 1280），展开态切换钮 x=125..153、菜单 x=161 起，收起态切换钮 x=125..153、New Session x=161..189、菜单 x=197 起；对照 `:close` 下 `env(titlebar-area-x)` = 0（覆盖层宽 1241 / 1280），展开态切换钮 x=12..40、菜单 x=48 起，收起态切换钮 x=12..40、New Session x=48..76、菜单 x=84 起。KDE Plasma 6 / Wayland（`Breeze`）下 `close,minimize,maximize:` 测得 `env(titlebar-area-x)` = 72（覆盖层宽 1208 / 1280），展开态切换钮 x=84..112、菜单 x=120 起，收起态切换钮 x=84..112、New Session x=120..148、菜单 x=156 起，双态均无重叠。
 
-## 让 Linux 也支持内置 `dsh` 命令与菜单管理（0020）
+## Linux 命令管理（0020）
 
 | 补丁 | 覆盖文件 | 内容 |
 |---|---|---|
-| `0020-desktop-linux-cli-command.patch` | `apps/desktop/cli/dsh-linux`（新增）、`apps/desktop/scripts/prepare-cli.ts`、`apps/desktop/scripts/prepare-runtime.ts`、`apps/desktop/src/command-manager-entry.ts`、`apps/desktop/src/command-management.ts`、`apps/desktop/src/main.ts`、`apps/desktop/tests/{cli-launcher,command-manager-flow,main-startup,runtime-preparation}.spec.ts` | 上游 0.4.0 已为 AppImage 提供基于应用入口持久链接的 `linux-command.ts` 与菜单入口，并在非 AppImage Linux 尝试用系统 `dsh` 链接；本补丁为非 AppImage Linux（deb/rpm/Arch）改用 `cli/dsh-linux`（递归解析软链至 `resources/`，清除外部 `ELECTRON_RUN_AS_NODE`，由 `primary-runtime` 真 Node 执行 `app/dsh/...`）并把 `/usr/local/bin/dsh` 管理放宽到非 AppImage Linux；`prepare-runtime.ts` 在 Linux 上不复制 `command-path.ps1`，`command-management.ts` 补 `/usr/bin/pkexec` 提权与错误兜底，`main.ts` 只在非 AppImage Linux 显示菜单项（AppImage 用上游原生菜单），并同步更新 `cli-launcher` / `command-manager-flow` 单测。`runtime-preparation.spec.ts` 的 `linux-x64` 用例断言包内没有 `command-path.ps1`，且依次探测 Electron 内置 Node 和 `primary-runtime` 独立 Node。`execFile` mock 显式标注返回类型 `: string`，让两次探测返回不同版本，验证 `versions.json` 记录的是后者 |
+| `0020-desktop-linux-cli-command.patch` | `scripts/prepare-runtime.ts`、`src/{command-management,command-manager-entry,main}.ts`、`tests/{command-manager-flow,main-startup,runtime-preparation}.spec.ts` | 原生系统包通过「管理 dsh 命令…」检查、安装或移除 `/usr/local/bin/dsh` 软链接，需要提权时用 `pkexec`。AppImage 保留上游管理方式。Linux 包不附带 `command-path.ps1` |
+
+`resources/runtime/cli/bin/dsh` 沿用上游脚本。它解析软链接，调用随包 Electron 执行
+`app.asar/dsh` 内的 CLI。管理软链接的 `command-manager.js` 仍由 `primary-runtime` 自带的独立 Node 运行。
 
 ## Arch 包与 deb/rpm 构建树的差异（无害）
 
@@ -284,7 +273,7 @@ Debian 13 纯 X11（GNOME 48 / Xorg，0.3.0-rc.5 AppImage，1280×820，Depth 32
 
 另有两处**有意为之**的不同，既不是缺陷也不是疏漏：
 
-- `resources/app/package.json` 的 `homepage` 只在有 fpm 目标（deb/rpm）时写入
+- `resources/app.asar` 内 `package.json` 的 `homepage` 只在有 fpm 目标（deb/rpm）时写入
   （`electron-builder-config.mjs` 的 `linuxPackages === undefined ? {} : { homepage }`）；Arch 包是
   `--dir` 构建，不需要 deb/rpm 的 control 字段。
 - `resources/apparmor-profile` 同理只由 fpm 的 deb/rpm target 拷进 `linux-unpacked`；Arch 包改在
@@ -296,13 +285,14 @@ Debian 13 纯 X11（GNOME 48 / Xorg，0.3.0-rc.5 AppImage，1280×820，Depth 32
 
 ## 注意
 
-- **补丁全部应用后，上游自己的桌面单测应该零失败 —— 这是「改了行为、spec 有没有跟上」的判据。**
-  去代理跑 `~/.local/share/dsh-pnpm-11/node_modules/.bin/pnpm exec vitest run apps/desktop/tests apps/desktop-host/tests --testTimeout=20000`，结果见开头的验证摘要。
-  **改源码行为的补丁要在同一个补丁里改掉对应的 spec**（`0008`、`0016`、`0020` 就是这么做的，其中 `0008` 与 `0016` 共用 `tests/main-startup.spec.ts`）。`scripts/` 与 CI 都不跑上游单测。跑的时候注意三点：用隔离版 pnpm 11（`~/.local/share/dsh-pnpm-11/node_modules/.bin/pnpm`，本机 11.7.0；本机 `/usr/bin/pnpm` 已是 12.14.0 的 ELF、`~/.npm-global/bin/pnpm` 是 9.15.4，两者都会遮蔽它）；摘掉代理（`env -u NODE_OPTIONS -u NODE_USE_ENV_PROXY -u http_proxy -u https_proxy -u HTTP_PROXY -u HTTPS_PROXY`），否则 `host-process.spec.ts` 会因 `127.0.0.1` 也被代理接管而多红几个；**先确认 `native/system/packages/<host>/bin/` 里 `prebuilds.json` 声明的二进制都在**（linux-x64 是 `landlock-run` + `glibc/system.node` + `musl/system.node`）—— `build:native-system` 带 `--host-addon-only`，只编 host 的 Node-API 件，`landlock-run` 与 musl 那份要用 musl 工具链另编；缺了它上游 `flock-entry.ts` 会走 `node $npm_execpath` 重建，碰上二进制入口的 pnpm 就报 `SyntaxError: Invalid or unexpected token`（2026-10-17 在这台机器上撞到过：本机没有 musl 工具链，
-  这次是把已打包产物里的同源二进制补进树里才跑通的，15 个用例全在 `macos-notarization-proxy.spec.ts`）。
+- **改源码行为的补丁要在同一个补丁里更新对应单测。** 在补丁态的 `upstream/` 下使用上游指定的
+  pnpm 11 执行 `pnpm exec vitest run apps/desktop/tests apps/desktop-host/tests`。
+  先移除代理环境变量，避免回环请求走代理。确认 `native/system/packages/<host>/bin/` 中
+  `prebuilds.json` 声明的文件齐全。Linux x64 需要 `landlock-run`、`glibc/system.node` 和
+  `musl/system.node`。只运行带 `--host-addon-only` 的 `build:native-system` 不会生成全部三项。
 - **`PKGBUILD` 的 `aarch64` 支持只做原生构建。** `build()` 与 `package()` 按 makepkg 的 `$CARCH` 分支：
   `x86_64` → `linux-x64` / `linux-unpacked`，`aarch64` → `linux-arm64` / `linux-arm64-unpacked`
-  （arm64 目录名由补丁 `0009` 决定，与 `scripts/verify.sh` 一致）。交叉构建在 prepare 阶段执行目标平台运行时就会失败，CI 的 `arch` job 由 `ubuntu-latest` 与 `ubuntu-24.04-arm` 各自原生出包。
+  （与 `scripts/verify.sh` 一致）。prepare 阶段会执行目标平台的运行时，CI 在两种架构上分别原生构建。
 - **同步上游时若某个 spec 的 hunk 合不上，允许先把它摘掉，让核心改动先过去。** 上游重写 `tests/*.spec.ts`
   时，宁可回落到「单测红着、但行为改动完整」，也不要为了保住 hunk 而把行为改动丢掉或跳过。
 - **「构建用的 pnpm 入口必须是 JS」是上游遗留的写法，不是我们造成的，我们也没为它加补丁。**
@@ -318,8 +308,6 @@ Debian 13 纯 X11（GNOME 48 / Xorg，0.3.0-rc.5 AppImage，1280×820，Depth 32
   但会调用 `resolveDesktopBuildTarget()`，Linux 上抛 `unsupported target linux-x64`。
 - 上游有手写的 `.d.mts` 声明文件，改 `.mjs` 的 JSDoc **不够**，类型联合必须同步改 `.d.mts`，
   否则 `tsc` 报错。
-- **`DSH_DESKTOP_NODE_ELECTRON` 的缺省值必须保持「Electron」**。调用方清空环境时不会带上
-  这个变量，缺省若回落到 standalone，macOS / Windows 的包脚本会以 GUI 模式起 Electron。
 - **策略 opt-out 已由上游接管（`0010` 退役）。** 上游 0.3.0 的 `electron-builder-config` 对非 Windows 的
   unsigned 构建直接跳过策略，`validateDesktopPackageEnvironment` 也在 Linux unsigned 时提前返回；
   `0003` 不再改策略判断，`0005` 也不再处理 origin。
@@ -338,21 +326,10 @@ Debian 13 纯 X11（GNOME 48 / Xorg，0.3.0-rc.5 AppImage，1280×820，Depth 32
   `git rev-parse --is-inside-work-tree` 探针会成功，于是「先探针」的写法把**本仓库的 HEAD** 当成
   上游提交写进 `dshBuildCommit`：alpha.2 那份 Arch 包实测记 `a99ac6be…`，应记 `d7432673…`
   （deb/rpm/AppImage 不受影响，`build.sh` 从 `upstream/` 构建、根本不设这两个变量）。
-- **补丁按序应用时只有 offset、没有 fuzz，但会留下两个 `.orig`。** `electron-builder-config.mjs`
-  （0003 + 0013）与 `src/main.ts`（0008 + 0013 + 0016 + 0017）被多个补丁触及，它们的 diff 取自「基线 +
-  只有这一个补丁」的隔离树，所以后一个补丁落下去时命中 offset；GNU patch 遇到 offset 会各留一份
-  `<文件>.orig`。备份不进产物，两个文件最终内容与开发工作树逐字节一致。
-- **Linux CLI 的现状（`0020`）。** 上游 0.3.0 已让 `prepareDesktopCli(..., 'linux')` 拷贝 `cli/dsh`（Electron Node 模式 + `app.asar`），但「管理 dsh 命令」菜单只在 macOS/Windows 暴露；本项目关 asar 并把 Host 放到 standalone Node，所以 `0020` 改为在 Linux 选 `cli/dsh-linux`（`resources/app/dsh` + `primary-runtime` 真 Node）、跳过 `command-path.ps1`，并在非 AppImage 的 Linux 安装形态下开放菜单。
+- 多个补丁涉及同一文件时，GNU patch 匹配到偏移可能留下 `.orig` 备份。双路线比对会忽略这些文件。
 - **`runtime:native-packages` 在 0.3.0 已支持 Linux ELF。** `matchingArchitecture()` 现在按 ELF64 头识别
   `EM_X86_64` / `EM_AARCH64`；当前工作区仍无 `dsh.native` 声明，`prepare:dsh` 在 Linux 上照常跳过，
   后续若有包启用该字段，现有分支已能校验。
-- **`dsh` CLI 找 runtime 的路径取决于 asar 开不开（`0008` 的教训）。** `apps/desktop-host/src/cli.ts`
-  自己推 supportDir：打成 asar 时 payload 在 `resources/app.asar/dsh`，runtime 就挨着归档文件
-  （`resources/runtime`）；Linux 关掉 asar 后 payload 是真实的 `resources/app/dsh`，同一段推导
-  会指向 `resources/app/runtime` —— 那里没有 pnpm，`dsh … plugin` 直接 `MODULE_NOT_FOUND`。
-  所以非 asar 分支改为上一级找 `resources/runtime`。上游 0.2.1-alpha.2 新增的打包后冒烟
-  （直接跑 `resources/app/dsh/node_modules/@deepseek-ai/dsh-desktop-host/lib/cli.js plugin …`）
-  正好踩在这个入口上，才把它暴露出来。
 - **可见性问题先用 `isVisible()` 量，别先猜合成器（`0015` 留下的手法，该补丁已随 0.2.2-alpha.2 作废）。**
   用 `--remote-debugging-port=9222 --inspect=9229` 起应用，从主进程读 `BrowserWindow.getAllWindows()`：
   当年关窗后浮层窗口存在、`modal: true`、内容与按钮位置都对，但 `isVisible()` 是 `false`；手动 `show()`
@@ -379,7 +356,7 @@ Debian 13 纯 X11（GNOME 48 / Xorg，0.3.0-rc.5 AppImage，1280×820，Depth 32
   这个选择器激活的（`ui-sidebar` 与 `ui-layout` 里十几处 CSS/TSX 都在 `:global([data-windows-titlebar])`
   下），改名要连同一批测试一起动。所以这里只放宽平台门，代价是这些名字在 Linux 上名不副实；
   等上游哪天给 Linux 做自己的 caption，再统一命名。
-- **`0016` 与 `0008`、`0013` 共用 `src/main.ts`**，所以它同样按开头那条约定、在「基线 + 只有这一个补丁」
+- **`0016` 与 `0013` 共用 `src/main.ts`**，所以它同样按开头那条约定、在「基线 + 只有这一个补丁」
   的隔离树里取 diff（`git diff --no-index` 两棵树，再改回 `a/`、`b/` 前缀）。
 - **借 Windows 属性时，Windows 专属的 Electron 调用必须单独守卫（`0016` 的教训）。** caption 的
   布局与菜单是纯客户端行为，照搬无害；但 `windowsAppearance` 这个 handler 里有一句
