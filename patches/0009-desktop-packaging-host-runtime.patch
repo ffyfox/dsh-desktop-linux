@@ -268,7 +268,7 @@ index f0d91a3..04af882 100644
    expect(smokeDesktopRuntime).toHaveBeenCalledWith(root, electron, descriptor, expect.any(Object), resources)
    const environment = vi.mocked(smokeDesktopRuntime).mock.calls[0]![3]
 diff --git a/apps/desktop/tests/smoke-runtime.spec.ts b/apps/desktop/tests/smoke-runtime.spec.ts
-index c3b02a4..16cda8d 100644
+index 49c4fb5..960d1e9 100644
 --- a/apps/desktop/tests/smoke-runtime.spec.ts
 +++ b/apps/desktop/tests/smoke-runtime.spec.ts
 @@ -104,7 +104,7 @@ it('uses the private readiness Cookie for every packaged runtime HTTP probe', as

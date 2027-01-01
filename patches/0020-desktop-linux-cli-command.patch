@@ -131,10 +131,10 @@ index 9204485..5f1d8f9 100644
        : { destination: '/usr/local/bin/dsh', launcher: join(resources, 'runtime', 'cli', 'bin', 'dsh'),
          linkHelper: join(resources, 'runtime', 'cli', 'link-entry') }
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index 90d8da7..6dc8907 100644
+index b08db45..d212301 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
-@@ -1438,7 +1438,7 @@ async function main(): Promise<void> {
+@@ -1440,7 +1440,7 @@ async function main(): Promise<void> {
      { type: 'separator' },
      { label: currentDesktopLocale().messages.checkUpdatesMenu, click: () => { void openUpdatePrompt(true) } },
      ...process.platform === 'darwin' || process.platform === 'win32'
@@ -357,7 +357,7 @@ index 5793367..afab239 100644
 +  })
 +})
 diff --git a/apps/desktop/tests/main-startup.spec.ts b/apps/desktop/tests/main-startup.spec.ts
-index 98d7fe8..0148f43 100644
+index b64713c..71b9c1c 100644
 --- a/apps/desktop/tests/main-startup.spec.ts
 +++ b/apps/desktop/tests/main-startup.spec.ts
 @@ -940,7 +940,7 @@ describe('desktop main startup', () => {

@@ -1,6 +1,6 @@
 # 补丁
 
-按文件名顺序应用（见 `scripts/apply-patches.sh`），全部相对上游 `c66d0951286d8351e85186dc50d660ae2703ba4c`（tag `dsh-v0.4.1-alpha.1`）。
+按文件名顺序应用（见 `scripts/apply-patches.sh`），全部相对上游 `361c7c02f1cdfd9afb63042cbbdf7f909d127754`（tag `dsh-v0.4.1-alpha.2`）。
 
 组织约定：**一条改动只属于一个补丁**。每个补丁都是相对同一个基线的独立 diff，改动互不重复、
 按编号应用（顺序依赖见下）。补丁由 `git diff -- <files>` 从开发工作树生成；**一个文件可以被
@@ -26,9 +26,9 @@ hunk 一起带进来。
 其中 4 个是新增文件。`0019` 共用 `src/main.ts`、`src/preload-caption.ts`、`src/welcome-window.ts`、`tests/main-startup.spec.ts`、
 `tests/preload-windows.client.spec.ts`、`tests/welcome-window.spec.ts` 与 `packages/client/ui-sidebar/src/client/SidebarRoot.module.css`，同样依赖于前序补丁落位；`0020` 共用 `scripts/prepare-runtime.ts`、`src/main.ts` 与 `tests/main-startup.spec.ts`，同样依赖于前序补丁落位。`apply-patches.sh --check` 从上游 HEAD 建立临时索引，按编号顺序试打整套补丁，不读取工作树改动。双路线验证仍走 `check-static.sh --with-upstream`。
 
-已验证（0.4.1-alpha.1，`c66d0951`）：17 个补丁中 7 个逐字节不变。`makepkg --verifysource` 19/19 通过。`build.sh --all` 8 分 20 秒出齐 AppImage / deb / rpm，payload 冒烟通过。`./scripts/verify.sh --all --runtime` 为 **51 通过 / 7 跳过 / 0 失败**。
-上游桌面单测（`apps/desktop/tests`、`apps/desktop-host/tests`）共 191 个文件，用例 2,505 通过 / 47 跳过 / 0 失败。
-补丁波及的包外单测共 75 个文件，用例 1,877 通过 / 0 跳过 / 0 失败。
+已验证（0.4.1-alpha.2，`361c7c02`）：17 个补丁中 8 个逐字节不变。`makepkg --verifysource` 19/19 通过。`build.sh --all` 6 分 30 秒出齐 AppImage / deb / rpm，payload 冒烟通过。`./scripts/verify.sh --all --runtime` 为 **51 通过 / 10 跳过 / 0 失败**。
+上游桌面单测（`apps/desktop/tests`、`apps/desktop-host/tests`）共 191 个文件，用例 2,506 通过 / 47 跳过 / 0 失败。
+补丁波及的包外单测共 74 个文件，用例 1,869 通过 / 0 跳过 / 0 失败。
 本仓脚本单测 `tests/` 共 2 个文件，24/24 通过。
 
 **编号 `0014` 已作废，空号不复用。** 它当年把 lockfile 里 electron 的解析从 44.0.0 提到 44.4.5
@@ -53,7 +53,7 @@ hunk 一起带进来。
 | `0003-electron-builder-linux-configuration.patch` | `electron-builder-config.mjs`、`electron-builder.config.d.mts`、`tests/installer-packaging.spec.ts` | 上游 0.3.0 的 Linux 块只到 AppImage（`executableName`、`executableArgs`、`icon-windows.png`、`category`、`toolsets.appimage`）；本补丁补 deb/rpm 目标与 `packageName`/`packageCategory`/`depends`、`linux.synopsis`、maintainer/homepage、`DSH_DESKTOP_TARGET_FORMATS` 选择器、`syncDesktopName`、SVG 图标（单个 PNG 会被原样装进 `hicolor/1024x1024/apps`，部分发行版不声明该目录；SVG 落到 `hicolor/scalable/apps`）、Linux 关 asar，并把 `executableArgs: []` 移到 `appImage` 作用域（避免 fpm 的 Exec 行多一个空格）；单测对着 `FpmTarget.getDefaultDepends()` 核依赖数组 |
 | `0004-prepare-target-electron-distribution.patch` | `prepare-dsh.ts`、`prepare-runtime.ts`、`runtime-file-policy.ts`、`tests/runtime-file-policy.spec.ts` | `prepare-runtime.ts` 保留上游 `electron-focus-patch` 对 Electron 二进制的修补（Linux 仅 x64）及随后对内置 Node 的探测。Linux 另探测 `primary-runtime` 的独立 Node，把后者的版本写入 `versions.json` 的 `node` 字段。`prepare-dsh.ts` 的打包期 pnpm 与冒烟同样使用 `desktopNodeRuntime` 选出的 Host 运行时。Linux 保留 `sharp` / `@img/sharp-*` 原生包（上游原本替换为 Electron sharp，standalone Node 下无法加载） |
 | `0005-desktop-linux-release-settings.patch` | `desktop-toolchain-preflight.ts` | 只剩 `rpmbuild` 预检：本次构建选了 rpm 才在打包最前面探 `rpmbuild`。上游 0.3.0 的 `--unsigned` 路径改用 `localUnsignedPackageEnvironment`，不再读 `.env.linux`；原先的 `.env.linux` 模板、Linux 白名单、策略 origin 与包元数据校验均已由上游覆盖或移入 `0003`/`0011` |
-| `0006-desktop-package-linux-scripts.patch` | `apps/desktop/package.json`、`scripts/client-build-environment{,.host.spec}.ts`、`packages/client/ui-brand-official/src/client/index.ts` 与其单测 | 上游已占用 `package:linux:x64` / `:local`；本补丁补 `package:linux:{x64,arm64}:unsigned` 与 `:unsigned:dir`（避开命名冲突），并保留未签名 Linux 包的官方品牌层适配（见下）。品牌单测跟随 Cordis 4.3.1-alpha.1，用 `subject.ctx.use(...).await()` 注册插件 |
+| `0006-desktop-package-linux-scripts.patch` | `apps/desktop/package.json`、`scripts/client-build-environment{,.host.spec}.ts`、`packages/client/ui-brand-official/src/client/index.ts` 与其单测 | 上游已占用 `package:linux:x64` / `:local`；本补丁补 `package:linux:{x64,arm64}:unsigned` 与 `:unsigned:dir`（避开命名冲突），并保留未签名 Linux 包的官方品牌层适配（见下）。品牌单测跟随 Cordis `Fiber.then` 调整，改用 `await subject.ctx.use(...)` 注册插件 |
 | `0007-tests-linux-x64-supported.patch` | `apps/desktop/tests/{desktop-build-paths,package-target}.spec.ts`、`apps/desktop-publisher/tests/desktop-auto-update-environment.spec.ts` | 上游已测试 `linux-x64`；本补丁只补 `linux-arm64` 的目标解析、打包目标与未打包目录断言 |
 
 `0006` 同时负责未签名 Linux 包的品牌层：`package:linux:*:unsigned*` 脚本一律走 `--unsigned`（上游的 `package:linux:x64` / `:local` 原样保留），上游会让未签名包改用 `build --profile local`，若不调整会使侧栏与窗口标题呈现为「本地构建」。因此 `scripts/client-build-environment.ts` 在 `local` profile 补上 `DSH_CLIENT_TITLE`（复用 `OFFICIAL_CLIENT_BUILD_ENVIRONMENT` 常量），`ui-brand-official` 的守卫从「不是 `official` 就返回」改为「**没有**选 profile 才返回」（未选 profile 的纯 web 构建仍留空）；构建记录本身仍保持 `DSH_CLIENT_BUILD_PROFILE: local`，不冒充 `official`，不影响 `pack-local-packages` 与打包记录配对校验。
