@@ -87,10 +87,7 @@ source=("$pkgname-$pkgver.tar.gz::https://github.com/deepseek-ai/deepseek-harnes
         '0016-desktop-linux-caption.patch'
         '0018-desktop-linux-glass-mode.patch'
         '0019-desktop-linux-frameless.patch'
-        '0020-desktop-linux-cli-command.patch'
-        # 补丁系列是文本 diff，装不下托盘 PNG —— GNU patch（makepkg 与 PKGBUILD 都用它）
-        # 不支持 git 的二进制补丁。所以这张图作为普通本地 source 平铺过来，由 prepare() 放进源码树。
-        'tray-linux.png')
+        '0020-desktop-linux-cli-command.patch')
 sha256sums=('4f2dd6102a5fa2819bd2df2ee967b758b6c3d9cb065b8043ac2e121f32ef1b21'
             '836aaec9131cb9b0e3bda26cb76d2b29b7624e21515d0cef85737d3ca17102d8'
             'c28c975d6118fbddc4b73a5c9617ce700c039258b0118c872f3fc6f4b4bf74fb'
@@ -100,12 +97,11 @@ sha256sums=('4f2dd6102a5fa2819bd2df2ee967b758b6c3d9cb065b8043ac2e121f32ef1b21'
             '9d0e02614c479812c43d7b5c9a111b0c433d436e67d8778a76cc5094d52fb594'
             'a3ff4a524a4ebe28551797bd36dab7b7139516e668462f054e616e8a521e3e8f'
             '344ea3db1a2b8c36041dc4d732945524fe7b9953bed272985a00971e9ebb63c6'
-            '674c46e0afbf5ffa9577196ceed43a9019ab05a5ffba3e9c162feae256732147'
+            'dbd46113b4cbd9261f0f5e367fd2926e45ccfb7da0f33916d399a9c3c598832f'
             'd11756630b652efe123a2de76925b953d96629a331a03499d72cca05f9a219b3'
             'a5268c65777dbaf6016271c7c89aca44d5dfe93a6e7c33aa0c717a48026c71c1'
             'e02db409cde602ec6d5b4c7d33d6c53547dc3991182bdf4bff8d2e0b09045741'
-            '0f6d81e8936d425641f9b8e3be8e0c3d806cfa434f052feb585401e993506945'
-            'd1153ab7bb1c61ca7f6568b4525f6c3f3c7bf9a9e29af1697f3c02da7dee5322')
+            '0f6d81e8936d425641f9b8e3be8e0c3d806cfa434f052feb585401e993506945')
 
 # 这两段函数也供 scripts/select-pnpm.sh 调用，摊平后的 PKGBUILD 仍可独立构建。
 # 上游 package-target.ts、flock-entry.ts 和 dev.ts 会直接用 node 执行 npm_execpath。
@@ -164,12 +160,6 @@ prepare() {
     msg2 "applying $(basename "$patchfile")"
     patch -Np1 -i "$srcdir/$(basename "$patchfile")" || return 1
   done
-
-  # 托盘 PNG 落进上游的资源目录（为什么不做成补丁见 source 里的说明）。补丁 0013 让 Linux 的
-  # 托盘指向 resources/tray-linux.png，electron-builder 再把它拷进产物的 resources/。
-  # 这张图由上游自己的渲染器生成：apps/desktop 里跑 `pnpm run render:tray-icon`（补丁 0013
-  # 让该脚本除了 ICO 之外也输出这张 PNG），然后拷进仓库的 assets/。
-  install -Dm644 "$srcdir/tray-linux.png" apps/desktop/resources/tray-linux.png
 }
 
 build() {

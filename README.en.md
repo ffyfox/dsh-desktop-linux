@@ -49,9 +49,9 @@ Download the AppImage, deb, rpm and Arch packages from [Releases](https://github
 
 ### Closing, the tray, and quitting
 
-Closing the main window **hides it to the background** by default (the Host and running tasks keep going) instead of quitting:
+Closing the main window immediately **hides it in the tray**. If the tray is disabled or unavailable, the window **minimizes**. The Host and running tasks stay active in either case.
 
-- **Restore the window**: "Open" in the tray menu, or launch the application again (a second launch only focuses the running instance).
+- **Restore the window** by choosing "Open" from the tray menu or selecting the minimized window in the taskbar or window overview. Launching the application again also brings the existing window to the front.
 - **Quit completely**: "Quit" in the tray menu, `Application` → `Exit` in the menu bar, or `Ctrl+Q`.
 
 ### Frameless mode
@@ -166,7 +166,7 @@ problem, please open an [issue](https://github.com/ffyfox/dsh-desktop-linux/issu
 
 ## Known limitations
 
-- **GNOME shows no tray by default — install and enable the extension.** Install `gnome-shell-extension-appindicator` (preinstalled on Ubuntu; install manually on Debian / Fedora), **log out and back in**, then enable `ubuntu-appindicators@ubuntu.com`. Without an active tray host, a hidden window can only be recovered by launching the application again.
+- **GNOME shows no tray by default — install and enable the extension.** Install `gnome-shell-extension-appindicator` (preinstalled on Ubuntu; install manually on Debian / Fedora), **log out and back in**, then enable `ubuntu-appindicators@ubuntu.com`. Without a tray, closing the main window minimizes it. You can restore it from the GNOME Activities overview.
 - **The AppImage needs FUSE 2 (`libfuse.so.2`) on the system.** Mainstream distributions now install only FUSE 3 by default, so running the AppImage directly fails with `dlopen(): error loading libfuse.so.2`. Install the matching package — Fedora `sudo dnf install fuse-libs`, Debian 13 and Ubuntu 24.04+ `sudo apt install libfuse2t64` (`libfuse2` on Ubuntu 22.04) — or bypass it with `APPIMAGE_EXTRACT_AND_RUN=1 ./deepseek-harness-*.AppImage`.
 - **No auto-update.** Upstream's update channels only target Windows and macOS; the Linux build embeds no update policy and does not auto-update.
 - **Unsigned.** Artifacts are unsigned builds; releases include `SHA256SUMS` and GitHub build provenance.

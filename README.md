@@ -46,9 +46,9 @@ AppImage / deb / rpm / Arch 包。
 
 ### 关窗、托盘与退出
 
-关闭主窗口默认只会**隐藏到后台**（Host 与正在执行的任务继续运行），不会退出程序：
+关闭主窗口时，窗口会**直接隐藏到托盘**。如果托盘已禁用或不可用，窗口会**最小化**。两种情况下，Host 和正在执行的任务都会继续运行。
 
-- **找回窗口**：托盘菜单「打开」，或再次启动应用（第二次启动只会聚焦已有实例）。
+- 要**找回窗口**，可在托盘菜单中选择「打开」，或从任务栏、窗口概览恢复最小化的窗口。再次启动应用也会聚焦已有窗口。
 - **完全退出**：托盘菜单「退出」、菜单栏「应用」→「退出」、或 `Ctrl+Q`。
 
 ### 无边框模式
@@ -161,7 +161,7 @@ cd pkgbuild && makepkg -si
 
 ## 已知限制
 
-- **GNOME 默认看不到托盘，需安装并启用扩展。** 需安装 `gnome-shell-extension-appindicator`（Ubuntu 默认已装；Debian / Fedora 需手动安装），**注销重登**后启用 `ubuntu-appindicators@ubuntu.com`。未启用托盘时，关窗后只能靠二次启动把窗口找回。
+- **GNOME 默认看不到托盘，需安装并启用扩展。** 需安装 `gnome-shell-extension-appindicator`（Ubuntu 默认已装；Debian / Fedora 需手动安装），**注销重登**后启用 `ubuntu-appindicators@ubuntu.com`。未启用托盘时，关闭主窗口会将其最小化，可从 GNOME 的活动概览恢复。
 - **AppImage 要系统提供 FUSE 2（`libfuse.so.2`）。** 主流发行版现在默认只装 FUSE 3，直接运行会报 `dlopen(): error loading libfuse.so.2`。装对应包即可：Fedora `sudo dnf install fuse-libs`、Debian 13 与 Ubuntu 24.04+ `sudo apt install libfuse2t64`（Ubuntu 22.04 为 `libfuse2`）；或用 `APPIMAGE_EXTRACT_AND_RUN=1 ./deepseek-harness-*.AppImage` 绕过。
 - **没有自动更新。** 上游更新通道仅面向 Windows 与 macOS，Linux 版不嵌入更新策略、不会自动更新。
 - **不签名。** 产物是 unsigned 构建；Release 附带 `SHA256SUMS` 与 GitHub 构建溯源校验。

@@ -19,7 +19,7 @@ class ScriptTests(unittest.TestCase):
         self.root = Path(temp.name)
         self.upstream = self.root / "upstream"
         shutil.copytree(ROOT / "scripts", self.root / "scripts")
-        for name in ("PKGBUILD", "dsh-desktop-linux.install", "assets", "patches"):
+        for name in ("PKGBUILD", "dsh-desktop-linux.install", "patches"):
             (self.root / name).symlink_to(ROOT / name)
 
     def call(self, *args, success=True, **env):
@@ -70,6 +70,34 @@ class ScriptTests(unittest.TestCase):
             self.assertEqual((out / "PKGBUILD").read_bytes(), (ROOT / "PKGBUILD").read_bytes())
             self.assertEqual((out / "cached.tar.gz").read_bytes(), b"cache")
             self.assertIn("PKGBUILD", (out / ".dsh-pkgbuild-dir").read_text().splitlines())
+
+    def test_flatten_retires_tray_png(self):
+        out = self.root / "pkgbuild"
+        out.mkdir()
+        marker = out / ".dsh-pkgbuild-dir"
+        marker.write_text("tray-linux.png\n")
+        (out / "tray-linux.png").touch()
+        (out / "mine.png").touch()
+        self.call("scripts/pkgbuild-dir.sh")
+        self.assertFalse((out / "tray-linux.png").exists())
+        self.assertNotIn("tray-linux.png", marker.read_text())
+        self.assertNotIn("tray-linux.png", (out / "PKGBUILD").read_text())
+        self.assertTrue((out / "mine.png").is_file())
+
+    def test_tray_icon(self):
+        source = self.upstream / "apps/desktop/resources/icon-windows.png"
+        source.parent.mkdir(parents=True)
+        source.write_bytes(b"icon")
+        out = self.root / "unpacked"
+        icon = out / "resources/icon.png"
+        icon.parent.mkdir(parents=True)
+        command = ["bash", "-c", "source scripts/verify-package.sh; ok() { :; }; bad() { exit 1; }; verify_tray_icon"]
+        env = {"UPSTREAM": str(self.upstream), "UNPACKED": str(out)}
+        self.call(*command, success=False, **env)
+        icon.write_bytes(b"oops")
+        self.call(*command, success=False, **env)
+        shutil.copyfile(source, icon)
+        self.call(*command, **env)
 
     def test_flatten_rebuild(self):
         out = self.root / "arch build"

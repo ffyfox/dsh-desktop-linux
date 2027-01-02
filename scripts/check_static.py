@@ -1,4 +1,4 @@
-"""打包工程的离线静态检查和上游资产解析，供 check-static.sh 调用。"""
+"""打包工程的离线静态检查和上游源码包解析，供 check-static.sh 调用。"""
 import argparse
 import glob
 import hashlib
@@ -46,24 +46,6 @@ def sha256_file(path):
         for chunk in iter(lambda: fp.read(65536), b""):
             h.update(chunk)
     return h.hexdigest()
-
-
-def parse_apply_patches_assets():
-    txt = open(os.path.join(root, "scripts", "apply-patches.sh"), encoding="utf-8").read()
-    m = re.search(r"^ASSETS=\(\s*(.*?)\s*^\)", txt, re.M | re.S)
-    if not m:
-        return None
-    entries = []
-    for line in m.group(1).splitlines():
-        line = line.strip()
-        if not line or line.startswith("#"):
-            continue
-        m_entry = re.match(r"""^(['"])([^'"]+)\1$""", line)
-        if not m_entry or ":" not in m_entry.group(2):
-            return None
-        src, dst = m_entry.group(2).split(":", 1)
-        entries.append((src, dst))
-    return entries
 
 
 def check_package(scalars, depends, sources, sha256sums):
@@ -120,7 +102,6 @@ def check_package(scalars, depends, sources, sha256sums):
 
     disk_patches = sorted(os.path.basename(p) for p in glob.glob(os.path.join(root, "patches", "*.patch")))
     pkg_patches = []
-    pkg_assets = []
 
     if sources:
         s0 = sources[0]
@@ -130,15 +111,11 @@ def check_package(scalars, depends, sources, sha256sums):
             src_errors.append(f"source[0] URL 应以 {expected_suffix} 结尾：{url0!r}")
 
         for idx, entry in enumerate(sources[1:], start=1):
-            if "://" in entry or "::" in entry or "/" in entry:
-                src_errors.append(f"source[{idx}] 应为平铺本地文件名：{entry!r}")
+            if not entry.endswith(".patch") or "/" in entry or "::" in entry:
+                src_errors.append(f"source[{idx}] 应为平铺的补丁文件名：{entry!r}")
                 continue
-            if entry.endswith(".patch"):
-                pkg_patches.append(entry)
-                fpath = os.path.join(root, "patches", entry)
-            else:
-                pkg_assets.append(entry)
-                fpath = os.path.join(root, "assets", entry)
+            pkg_patches.append(entry)
+            fpath = os.path.join(root, "patches", entry)
             if not os.path.isfile(fpath):
                 src_errors.append(f"source[{idx}] 对应本地文件缺失：{os.path.relpath(fpath, root)}")
             elif idx < len(sha256sums) and re.match(r"^[0-9a-f]{64}$", sha256sums[idx]):
@@ -154,24 +131,11 @@ def check_package(scalars, depends, sources, sha256sums):
         else:
             src_errors.append("PKGBUILD 补丁顺序与 patches/ 排序顺序不一致")
 
-    assets_entries = parse_apply_patches_assets()
-    if assets_entries is None:
-        src_errors.append("无法解析 scripts/apply-patches.sh 中的 ASSETS 数组")
-    else:
-        declared_asset_names = []
-        for src_rel, _ in assets_entries:
-            src_abs = os.path.join(root, src_rel)
-            if not os.path.isfile(src_abs):
-                src_errors.append(f"apply-patches.sh ASSETS 源文件缺失：{src_rel}")
-            declared_asset_names.append(os.path.basename(src_rel))
-        if sorted(pkg_assets) != sorted(declared_asset_names):
-            src_errors.append(f"PKGBUILD 本地资产 {pkg_assets} 与 apply-patches.sh ASSETS {declared_asset_names} 不一致")
-
     if src_errors:
         for err in src_errors:
             emit("FAIL", f"PKGBUILD source/sha256：{err}")
     else:
-        emit("PASS", f"PKGBUILD source 与 sha256sums 强一致（1 源码包 + {len(pkg_patches)} 补丁 + {len(pkg_assets)} 资产）")
+        emit("PASS", f"PKGBUILD source 与 sha256sums 强一致（1 源码包 + {len(pkg_patches)} 补丁）")
     return disk_patches
 
 
@@ -466,7 +430,6 @@ def main():
     pnpm = commands.add_parser("pnpm")
     pnpm.add_argument("metadata")
     pnpm.add_argument("manifest", type=Path)
-    commands.add_parser("assets")
     commands.add_parser("first-member").add_argument("tarball")
     args = parser.parse_args()
     if args.command == "offline":
@@ -485,12 +448,6 @@ def main():
         if pinned != upstream:
             raise SystemExit(f"_pnpm_version={pinned} 与上游 packageManager=pnpm@{upstream} 不一致")
         print(f"_pnpm_version 与上游 packageManager 一致（pnpm@{pinned}）")
-    elif args.command == "assets":
-        entries = parse_apply_patches_assets()
-        if not entries:
-            raise SystemExit("ASSETS 为空或格式错误")
-        for src, dst in entries:
-            print(f"{src}:{dst}")
     else:
         with tarfile.open(args.tarball, "r|gz") as archive:
             for member in archive:

@@ -1,43 +1,14 @@
 #!/usr/bin/env bash
-# 让 ./upstream 变成可构建的样子：按文件名顺序打进 patches/*.patch，再把补丁格式装不下的
-# 二进制资产放到上游树里的落点。
+# 按文件名顺序将 patches/*.patch 应用到 ./upstream。
 #
-#   ./scripts/apply-patches.sh          # 打补丁 + 放置资产
+#   ./scripts/apply-patches.sh          # 打补丁
 #   ./scripts/apply-patches.sh --check  # 从上游 HEAD 顺序试打，不读写本地改动
-#   ./scripts/apply-patches.sh --revert # 反打补丁 + 撤掉资产
+#   ./scripts/apply-patches.sh --revert # 反打补丁
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 UPSTREAM="$ROOT/upstream"
 PATCH_DIR="$ROOT/patches"
-
-# 补丁装不下的二进制资产：相对仓库根的源 → 在上游树里的落点。
-#
-# 托盘 PNG（补丁 0013 用）是二进制，而 makepkg 用的是 GNU patch —— 它不支持 git 的二进制
-# 补丁，所以这张图不能放进 patches/。它像上游的 resources/tray-windows.ico 一样直接住在源码
-# 树里，只是这一份存在我们仓库的 assets/ 下（PKGBUILD 那条路径由 prepare() 自己 install）。
-ASSETS=(
-  'assets/tray-linux.png:apps/desktop/resources/tray-linux.png'
-)
-
-# 放置或撤掉上表里的资产。
-# @param $1 remove 时删除，其余值安装
-place_assets() {
-  local action="$1" entry src target
-  for entry in "${ASSETS[@]}"; do
-    src="$ROOT/${entry%%:*}"
-    target="$UPSTREAM/${entry#*:}"
-    if [[ "$action" == "remove" ]]; then
-      [[ -e "$target" ]] || continue
-      echo "==> remove ${entry#*:}"
-      rm -f "$target"
-      continue
-    fi
-    [[ -f "$src" ]] || { echo "找不到 $src" >&2; exit 1; }
-    echo "==> install ${entry#*:}"
-    install -Dm644 "$src" "$target"
-  done
-}
 
 MODE="apply"
 case "${1:-}" in
@@ -63,7 +34,6 @@ if [[ "$MODE" == "revert" ]]; then
     echo "==> revert $(basename "$p")"
     git -C "$UPSTREAM" apply --reverse "$p"
   done
-  place_assets remove
   echo "==> 全部撤销完成"
   exit 0
 fi
@@ -86,7 +56,6 @@ else
     echo "==> apply $(basename "$p")"
     git -C "$UPSTREAM" apply "$p"
   done
-  place_assets install
 fi
 
 echo "==> 完成（$MODE）"

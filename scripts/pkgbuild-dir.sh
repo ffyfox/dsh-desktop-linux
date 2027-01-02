@@ -8,11 +8,7 @@
 #
 #   ==> ERROR: 0001-....patch was not found in the build directory and is not a URL.
 #
-# 所以可构建的目录必须是 PKGBUILD + 补丁 + 本地资产平铺在一起。仓库里保留 patches/ 是为了补丁
-# 系列本身可读（编号 + README），要构建时用这个脚本摊平。
-#
-# 输出目录里的内容是完整可构建的：PKGBUILD、.install、每个补丁，以及补丁装不下的本地资产
-# （assets/tray-linux.png，见 PKGBUILD 的 source 说明）。
+# 生成的目录包含 PKGBUILD、.install 和全部补丁。
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
@@ -63,11 +59,6 @@ if [[ -n "$install_name" ]]; then
   files+=("$ROOT/$install_name")
 fi
 
-# 补丁装不下的本地资产同样按 basename 摊平：assets/ 下的 PNG 全部拷过去，实际用哪一个是
-# PKGBUILD 的 source= 说了算（scripts/apply-patches.sh 的 ASSETS 是同一批资产的另一条路径）。
-assets=("$ROOT"/assets/*.png)
-files+=("${assets[@]}")
-
 # 生成目录中的副本可替换。只按上次清单清理退役文件，不触碰其他文件。
 cp --remove-destination -t "$OUT" -- "${files[@]}"
 manifest="$(mktemp "$OUT/$marker.XXXXXX")"
@@ -79,7 +70,8 @@ for name in "${files[@]##*/}"; do
 done > "$manifest"
 if [[ -f "$OUT/$marker" ]]; then
   while IFS= read -r name; do
-    [[ "$name" =~ ^[[:alnum:]_.+-]+\.(patch|png|install)$ ]] || continue
+    # 旧版清单还包含专用托盘图标。
+    [[ "$name" == tray-linux.png || "$name" =~ ^[[:alnum:]_.+-]+\.(patch|install)$ ]] || continue
     if [[ ! -v current[$name] && -f "$OUT/$name" && ! -L "$OUT/$name" ]]; then
       rm -- "$OUT/$name"
     fi
@@ -97,7 +89,7 @@ for package in "$OUT"/*.pkg.tar*; do
   rm -- "$package"
 done
 
-echo "==> 已摊平 ${#patches[@]} 个补丁、${#assets[@]} 个本地资产到 $OUT"
+echo "==> 已摊平 ${#patches[@]} 个补丁到 $OUT"
 
 echo "若自定义 PKGDEST 且已有同名包，请给 makepkg 加 -f 强制重建。"
 echo "仅构建 Arch 包："

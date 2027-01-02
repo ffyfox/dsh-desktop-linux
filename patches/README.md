@@ -5,17 +5,17 @@
 **一条改动只属于一个补丁。** 在隔离树中从上游基线开始，按顺序应用所需的前序补丁，
 再用 `git diff -- <files>` 提取本次增量。这样即使多份补丁修改同一个文件，也不会重复收录。
 
-例如，托盘补丁（`0013`）在 `0003` 的打包配置上增加托盘图标。标题栏（`0016`）、
-玻璃模式（`0018`）、无边框模式（`0019`）和命令管理（`0020`）都涉及 `src/main.ts`
+例如，关窗行为（`0013`）、标题栏（`0016`）、玻璃模式（`0018`）、
+无边框模式（`0019`）和命令管理（`0020`）都涉及 `src/main.ts`
 或 `tests/main-startup.spec.ts`。`apply-patches.sh --check` 从上游 HEAD 建临时索引按序试打，
 `check-static.sh --with-upstream` 比较 Git 与 GNU patch 生成的源码树。
 
 **本地验证（0.4.1-alpha.2，`361c7c02`）**
 
-- 13 个补丁用 Git 和 GNU patch 应用后的源码树逐字节一致。`makepkg --verifysource` 15 项全部通过。
+- 13 个补丁用 Git 和 GNU patch 应用后的源码树逐字节一致。`makepkg --verifysource` 14 项全部通过。
 - x64 的 AppImage、deb、rpm 均已构建并解包验证。三种格式中的内置 CLI、PNG 解码和 SVG 文字渲染均通过。
   `verify.sh --all --runtime` 通过 41 项，0 项失败。因本机没有服务监听 3080 端口，跳过 1 项共存检查。
-- 上游桌面端、Host 和发布工具单测共 2,694 项通过、47 项跳过。另有 20 项品牌与构建配置测试、26 项本仓库测试全部通过。
+- 上游桌面端、Host 和发布工具单测共 2,695 项通过、47 项跳过。另有 20 项品牌与构建配置测试、28 项本仓库测试全部通过。
 - 在 x64 上检查了 ARM64 的打包参数、目录和构建配置。桌面包仍需在 ARM64 上原生构建和运行。
 
 **`0008`、`0009`、`0017` 已退役，编号保留。** Host、打包冒烟和内置 CLI 均沿用上游 Electron
@@ -78,17 +78,15 @@ ARM64 在打包阶段使用 `sharp@0.35.6`、`@img-custom/sharp-linux-arm64@0.35
 `build.sh` 通过环境变量传入格式、维护者和主页。`0003` 生成 electron-builder 配置时调用 `0011` 的
 `resolveDesktopLinuxFormats()` 解析格式，调用 `resolveDesktopLinuxPackageMetadata()` 校验包元数据。
 
-## 让 Linux 也有托盘（0013）
+## Linux 主窗口的关闭行为（0013）
 
 | 补丁 | 覆盖文件 | 内容 |
 |---|---|---|
-| `0013-desktop-linux-tray.patch` | `src/main.ts`、`src/tray.ts`、`src/background-notice.ts`、`scripts/electron-builder-config.mjs`、`scripts/render-tray-icon.ts`、`tests/main-startup.spec.ts`（应用菜单构建断言改取最后一个首项带 `submenu` 的调用：Linux 在 `refreshApplicationMenu()` 时顺带重建托盘菜单，`lastCall` 会落在托盘菜单上） | 托盘的创建条件从只认 `win32` 放宽到 `win32 \|\| linux`；Linux 的托盘图是 `resources/tray-linux.png`（单张 PNG，托盘宿主自己缩放到面板；**用应用图标自身的留白，不做 Windows 那 20% 放大**，见「注意」）；首次关窗的一次性提示同样覆盖 Linux —— 它的文案本来就是「可在系统托盘中重新打开窗口」，在 Linux 上这句话只有有了托盘才成立；渲染器除 ICO 之外也输出那张 PNG；electron-builder 的 Linux `extraResources` 把它带进产物的 `resources/` |
-托盘 PNG 是二进制，`patches/` 装不下：makepkg 用的是 GNU patch，它不支持 git 的二进制补丁。
-所以这张图作为普通本地 `source` 走，仓库里存在 `assets/tray-linux.png`，由两条路径各自放进
-`apps/desktop/resources/`：PKGBUILD 的 `prepare()`（`makepkg` 路线）和 `scripts/apply-patches.sh`
-（CI 与本地 `build.sh` 路线）。刷新它 = 在 `apps/desktop` 里跑 `pnpm run render:tray-icon`，
-再把输出的 `resources/tray-linux.png` 拷进 `assets/`（图和 Windows 托盘同源，都是
-`resources/icon-windows.svg`）。
+| `0013-desktop-linux-tray.patch` | `src/main.ts`、`tests/main-startup.spec.ts` | 主窗口收到系统关闭请求（标题栏 × 或 `Alt+F4`）时，调用上游自绘关闭按钮使用的 `dismissLinuxWindow()`。其他窗口的关闭逻辑保持不变。 |
+
+上游负责创建托盘、加载应用图标 `resources/icon.png` 和检查图标是否已注册。
+托盘图标已注册时直接隐藏主窗口，托盘已禁用或图标未注册时最小化。首次关窗也不弹提示。
+菜单退出和 `Ctrl+Q` 仍走上游退出流程。
 
 ## 让 Linux 的标题栏与 Windows 一致（0016）
 
@@ -346,18 +344,10 @@ Debian 13 纯 X11（GNOME 48 / Xorg，0.3.0-rc.5 AppImage，1280×820，Depth 32
   `tray.on('click')` 没有触发（StatusNotifierItem 宿主有权把左键用来弹菜单）。`DesktopTray`
   保留 click 处理是给 Windows 的；Linux 上「打开」走右键菜单，`verify.sh --runtime` 也是按
   菜单里的条目来断言。
-- **托盘美术在 Linux 上刻意与 Windows 不同，Windows 那份一个字都没动。** 上游的 `tray-glyph`
-  组只含鲸鱼（底在组外），渲染 Windows ICO 时会被绕方块中心放大 20% —— 因为 Windows 托盘逻辑
-  尺寸是 16px，不放大就看不清。Linux 不同：托盘宿主按面板尺寸自己绘制（KDE 是 22px），1.2× 在
-  那里会显得鲸鱼顶满方块。所以 `renderLinuxTrayIcon()` 按原比例渲（保留应用图标自身的留白，
-  与启动器/任务栏图标观感一致），底图仍然保留，深浅面板都还有对比度。两边同源（都用
-  `resources/icon-windows.svg`），改动只在渲染参数上。
 - **`0016` 是「借属性」，不是「改名」。** caption 布局在客户端里是按 `html[data-windows-titlebar]`
   这个选择器激活的（`ui-sidebar` 与 `ui-layout` 里十几处 CSS/TSX 都在 `:global([data-windows-titlebar])`
   下），改名要连同一批测试一起动。所以这里只放宽平台门，代价是这些名字在 Linux 上名不副实；
   等上游哪天给 Linux 做自己的 caption，再统一命名。
-- **`0016` 与 `0013` 共用 `src/main.ts`**，所以它同样按开头那条约定、在「基线 + 只有这一个补丁」
-  的隔离树里取 diff（`git diff --no-index` 两棵树，再改回 `a/`、`b/` 前缀）。
 - **借 Windows 属性时，Windows 专属的 Electron 调用必须单独守卫（`0016` 的教训）。** caption 的
   布局与菜单是纯客户端行为，照搬无害；但 `windowsAppearance` 这个 handler 里有一句
   `mainWindow.setTitleBarOverlay(...)`，而窗口的 `titleBarOverlay` 只在 `win32 && primary` 时创建。
