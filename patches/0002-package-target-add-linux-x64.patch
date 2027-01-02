@@ -1,16 +1,47 @@
 diff --git a/apps/desktop/scripts/package-target.ts b/apps/desktop/scripts/package-target.ts
-index ca8893a..2c23f1d 100644
+index ca8893a..bd2795a 100644
 --- a/apps/desktop/scripts/package-target.ts
 +++ b/apps/desktop/scripts/package-target.ts
-@@ -62,6 +62,7 @@ export interface DesktopPackageTarget {
- 
+@@ -5,8 +5,10 @@ import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node
+ import { parseArgs } from 'node:util'
+ import { join, resolve } from 'node:path'
+ import {
++  type DesktopAutoUpdateTarget,
+   desktopBuildRecordFilename,
+   resolveDesktopAutoUpdateConfig,
++  resolveDesktopAutoUpdateTarget,
+ } from '@deepseek-ai/dsh-desktop-publisher/desktop-auto-update-environment.mjs'
+ import { desktopArtifactOutput, desktopTargetBuildPaths, type DesktopBuildTarget } from './desktop-build-paths.mjs'
+ import { packageMacOSArtifacts, type DesktopPrepackagedArtifact } from './package-macos.ts'
+@@ -48,8 +50,8 @@ const DESKTOP_UPLOAD_CREDENTIAL_ENV_NAMES = new Set([
+ /** `--build-version` value that numbers a build after the ones already taken. */
+ const AUTOMATIC_BUILD_VERSION = 'auto'
+
+-/** Fixed platform and architecture identifiers exposed by package scripts. */
+-export type DesktopPackageTargetName = DesktopBuildTarget
++/** Targets used by the upload and release version tools. Linux ARM64 builds are local only. */
++export type DesktopPackageTargetName = DesktopAutoUpdateTarget
+
+ /** One supported release target and its electron-builder selectors. */
+ export interface DesktopPackageTarget {
+@@ -62,6 +64,7 @@ export interface DesktopPackageTarget {
+
  const TARGETS: Record<DesktopBuildTarget, DesktopPackageTarget> = {
    'linux-x64': { name: 'linux-x64', platform: 'linux', arch: 'x64', builderPlatform: '--linux', builderArch: '--x64' },
 +  'linux-arm64': { name: 'linux-arm64', platform: 'linux', arch: 'arm64', builderPlatform: '--linux', builderArch: '--arm64' },
    'mac-arm64': {
      name: 'mac-arm64',
      platform: 'darwin',
-@@ -187,8 +188,8 @@ export function resolveDesktopPackageTarget(
+@@ -156,7 +159,7 @@ function writeReleaseRecord(
+   const buildVersion = resolveDesktopBuildVersion(environment, dshVersion)
+   const packaged = resolveDesktopBuildCommit(environment)
+   const update = resolveDesktopAutoUpdateConfig(environment, target.platform, target.arch)
+-  const recordPath = join(artifactsRoot, desktopBuildRecordFilename(target.name))
++  const recordPath = join(artifactsRoot, desktopBuildRecordFilename(update.target))
+   const temporaryPath = `${recordPath}.tmp`
+   writeFileSync(temporaryPath, `${JSON.stringify({
+     schemaVersion: 1,
+@@ -187,8 +190,8 @@ export function resolveDesktopPackageTarget(
      throw new Error(`desktop package: unsupported target ${JSON.stringify(name)}; expected ${Object.keys(TARGETS).join(', ')}`)
    }
    const target = TARGETS[name]
@@ -21,12 +52,24 @@ index ca8893a..2c23f1d 100644
    }
    if (target.platform === 'win32' && hostPlatform !== 'win32') {
      throw new Error(`desktop package: ${name} requires a Windows build host`)
-@@ -340,7 +341,7 @@ async function resolveRequestedBuildVersion(
+@@ -340,7 +343,9 @@ async function resolveRequestedBuildVersion(
    const requested = invocation.requestedBuildVersion
    if (requested === undefined) return productVersion
    if (requested !== AUTOMATIC_BUILD_VERSION) return validateDesktopBuildVersion(requested, productVersion)
 -  if (invocation.target.name === 'linux-x64') throw new Error('desktop package: Linux local builds require an explicit build version for version overrides')
-+  if (invocation.target.platform === 'linux') throw new Error('desktop package: Linux local builds require an explicit build version for version overrides')
++  if (invocation.target.name === 'linux-x64' || invocation.target.name === 'linux-arm64') {
++    throw new Error('desktop package: Linux local builds require an explicit build version for version overrides')
++  }
    const paths = desktopTargetBuildPaths(invocation.target.name, environment)
    return suggestDesktopBuildVersion({
      productVersion, target: invocation.target.name,
+@@ -442,7 +447,8 @@ export async function packageTarget(
+   const packArguments = packConcurrency === undefined ? [] : ['--concurrency', String(packConcurrency)]
+   const buildPaths = desktopTargetBuildPaths(target.name, environment)
+   if (!invocation.prepareOnly && !invocation.unsigned && !invocation.skipNotarization) {
+-    const releaseRecordPath = join(buildPaths.artifacts, desktopBuildRecordFilename(target.name))
++    const updateTarget = resolveDesktopAutoUpdateTarget(target.platform, target.arch)
++    const releaseRecordPath = join(buildPaths.artifacts, desktopBuildRecordFilename(updateTarget))
+     rmSync(releaseRecordPath, { force: true })
+     rmSync(`${releaseRecordPath}.tmp`, { force: true })
+   }

@@ -1,18 +1,3 @@
-diff --git a/apps/desktop/package.json b/apps/desktop/package.json
-index ec73982..ea16405 100644
---- a/apps/desktop/package.json
-+++ b/apps/desktop/package.json
-@@ -47,6 +47,10 @@
-     "package:win:arm64": "tsx scripts/package-target.ts win-arm64",
-     "package:win:arm64:unsigned": "tsx scripts/package-target.ts win-arm64 --unsigned",
-     "package:win:arm64:dir": "tsx scripts/package-target.ts win-arm64 --dir",
-+    "package:linux:x64:unsigned": "tsx scripts/package-target.ts linux-x64 --unsigned",
-+    "package:linux:x64:unsigned:dir": "tsx scripts/package-target.ts linux-x64 --unsigned --dir",
-+    "package:linux:arm64:unsigned": "tsx scripts/package-target.ts linux-arm64 --unsigned",
-+    "package:linux:arm64:unsigned:dir": "tsx scripts/package-target.ts linux-arm64 --unsigned --dir",
-     "upload:mac:arm64": "tsx scripts/upload-target.ts mac-arm64",
-     "upload:mac:x64": "tsx scripts/upload-target.ts mac-x64",
-     "upload:win:x64": "tsx scripts/upload-target.ts win-x64",
 diff --git a/packages/client/ui-brand-official/src/client/index.ts b/packages/client/ui-brand-official/src/client/index.ts
 index 4d6ee21..f49a25c 100644
 --- a/packages/client/ui-brand-official/src/client/index.ts

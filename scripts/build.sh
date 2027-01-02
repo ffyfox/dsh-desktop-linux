@@ -25,27 +25,31 @@ UPSTREAM="$ROOT/upstream"
 # shellcheck source=scripts/common.sh
 source "$ROOT/scripts/common.sh" || exit 1
 dsh_isolate_home || exit 1
-ARCH="$(dsh_linux_arch)"
-TARGET="linux-$ARCH"
+TARGET="linux-$(dsh_linux_arch)"
 
 [[ -d "$UPSTREAM/apps/desktop" ]] || { echo "找不到 $UPSTREAM/apps/desktop，先跑 fetch-upstream.sh" >&2; exit 1; }
-
-# --- pnpm 11（仓库要求 packageManager: pnpm@11.28.5）---
-# 除了版本，还要求「它交给脚本的入口能被 node 执行」——理由与探法见 scripts/select-pnpm.sh。
-# shellcheck source=scripts/select-pnpm.sh
-source "$ROOT/scripts/select-pnpm.sh"
 
 # DSH_DESKTOP_TARGET_FORMATS 是一次构建的选择器（和 DSH_DESKTOP_TARGET_PLATFORM/ARCH 同类），
 # 不是发布设置，所以它只能从环境传。
 MODE="${1:---appimage}"
+ARGS=("$TARGET" --unsigned)
 case "$MODE" in
-  --dir)      SCRIPT="package:linux:$ARCH:unsigned:dir"; FORMATS="" ;;
-  --appimage) SCRIPT="package:linux:$ARCH:unsigned";     FORMATS="AppImage" ;;
-  --deb)      SCRIPT="package:linux:$ARCH:unsigned";     FORMATS="deb" ;;
-  --rpm)      SCRIPT="package:linux:$ARCH:unsigned";     FORMATS="rpm" ;;
-  --all)      SCRIPT="package:linux:$ARCH:unsigned";     FORMATS="AppImage,deb,rpm" ;;
+  --dir)      ARGS+=(--dir); FORMATS="" ;;
+  --appimage) FORMATS="AppImage" ;;
+  --deb)      FORMATS="deb" ;;
+  --rpm)      FORMATS="rpm" ;;
+  --all)      FORMATS="AppImage,deb,rpm" ;;
   *) echo "未知参数：$MODE" >&2; exit 2 ;;
 esac
+
+# fpm 到打包末尾才会调用 rpmbuild，提前检查以免白跑整轮构建。
+if [[ ",$FORMATS," == *,rpm,* ]] && ! timeout -k 2s 20s rpmbuild --version >/dev/null; then
+  echo "无法运行 rpmbuild --version，请检查 RPM 构建工具（Arch 为 rpm-tools）" >&2
+  exit 1
+fi
+
+# shellcheck source=scripts/select-pnpm.sh
+source "$ROOT/scripts/select-pnpm.sh"
 
 # --- Linux 包元数据（只有 deb/rpm 的 control 文件需要）---
 # 上游 0.3.0 的 --unsigned 路径不读 .env.linux（localUnsignedPackageEnvironment 直接给出
@@ -56,7 +60,7 @@ export DSH_DESKTOP_LINUX_HOMEPAGE="${DSH_DESKTOP_LINUX_HOMEPAGE:-https://github.
 
 echo "==> DSH_HOME=$DSH_HOME"
 echo "==> 构建目标：$TARGET（$(uname -m)）"
-echo "==> apps/desktop script: $SCRIPT${FORMATS:+ (formats: $FORMATS)}"
+echo "==> pnpm run package ${ARGS[*]}${FORMATS:+ (formats: $FORMATS)}"
 mkdir -p "$DSH_HOME"
 
 # node-pty 随 pnpm install 就位，Electron 兼容的 sharp 则由 prepare-dsh.ts 在打包时安装。
@@ -64,8 +68,6 @@ if ! find "$UPSTREAM/node_modules" -name 'pty.node' -print -quit 2>/dev/null | g
   echo "==> 警告：没找到 pty.node" >&2
 fi
 
-if [[ -n "$FORMATS" ]]; then
-  export DSH_DESKTOP_TARGET_FORMATS="$FORMATS"
-fi
-"$PNPM" --dir "$UPSTREAM/apps/desktop" run "$SCRIPT"
+export DSH_DESKTOP_TARGET_FORMATS="$FORMATS"
+"$PNPM" --dir "$UPSTREAM/apps/desktop" run package "${ARGS[@]}"
 echo "==> 完成，产物见 $UPSTREAM/apps/desktop/.desktop-build/targets/$TARGET/unsigned-artifacts"

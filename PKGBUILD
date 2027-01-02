@@ -73,23 +73,12 @@ _dsh_unpacked_dir() {
   esac
 }
 
-# 上游的 npm 脚本名用的是 electron-builder 的架构词（x64 / arm64），与目录名
-# （linux-x64 / linux-arm64）不是一个写法：脚本是 package:linux:x64:unsigned:dir。
-_dsh_pkgarch() {
-  case "${CARCH:-x86_64}" in
-    x86_64)  printf 'x64' ;;
-    aarch64) printf 'arm64' ;;
-    *)       return 1 ;;
-  esac
-}
-
 source=("$pkgname-$pkgver.tar.gz::https://github.com/deepseek-ai/deepseek-harness/archive/refs/tags/$_tag.tar.gz"
         # 补丁必须平铺（见文件头说明），顺序即文件名顺序
         '0001-desktop-target-model-add-linux-x64.patch'
         '0002-package-target-add-linux-x64.patch'
         '0003-electron-builder-linux-configuration.patch'
         '0004-prepare-target-electron-distribution.patch'
-        '0005-desktop-linux-release-settings.patch'
         '0006-desktop-package-linux-scripts.patch'
         '0007-tests-linux-x64-supported.patch'
         '0011-desktop-linux-package-metadata.patch'
@@ -103,13 +92,12 @@ source=("$pkgname-$pkgver.tar.gz::https://github.com/deepseek-ai/deepseek-harnes
         # 不支持 git 的二进制补丁。所以这张图作为普通本地 source 平铺过来，由 prepare() 放进源码树。
         'tray-linux.png')
 sha256sums=('4f2dd6102a5fa2819bd2df2ee967b758b6c3d9cb065b8043ac2e121f32ef1b21'
-            'cd64cc309604a43ea8e6738eff7edf020e2ab6733b19d3853a1bfcf61cf31f6e'
-            '29b0713c0f45c5091f71aae29382c2dd2d24352034fe0b515c6c417a278724b1'
+            '836aaec9131cb9b0e3bda26cb76d2b29b7624e21515d0cef85737d3ca17102d8'
+            'c28c975d6118fbddc4b73a5c9617ce700c039258b0118c872f3fc6f4b4bf74fb'
             'ba96c4e80f22dc531e3b13dc9c743d4f8c13f01bc0d2392dabfbcb0e206d0e5e'
             'd4e626ad9fdb02cd73b5df6a5ee6925752f586b06e9708e0448e4c857a090025'
-            '898571ff1464f68c7ba63cbb000e1eb30bd255e21c0c75dcdc51fa5e76220c4f'
-            '6387d89efb7e20f5d62462f4f5d5b2d15344408894d5ec06dc47ee76ca5af0ae'
-            '3f4ac89bd73483db043906d8b8ef714388c00db7bf57ff595ec39378d5018fa0'
+            'fe677cbd7469e458888601c5340a9389c37fd06fd138f8cf42a49e35cc531bab'
+            '9d0e02614c479812c43d7b5c9a111b0c433d436e67d8778a76cc5094d52fb594'
             'a3ff4a524a4ebe28551797bd36dab7b7139516e668462f054e616e8a521e3e8f'
             '344ea3db1a2b8c36041dc4d732945524fe7b9953bed272985a00971e9ebb63c6'
             '674c46e0afbf5ffa9577196ceed43a9019ab05a5ffba3e9c162feae256732147'
@@ -234,12 +222,12 @@ build() {
   node apps/desktop/node_modules/electron/install.js
 
   # 只要未打包目录：Arch 包直接把未打包树装进 /opt，不需要再套一层 AppImage/deb/rpm。
-  local pkgarch
-  if ! pkgarch="$(_dsh_pkgarch)"; then
+  local target
+  if ! target="$(_dsh_target)"; then
     error "不支持的目标架构：${CARCH:-未设置}"
     return 1
   fi
-  "$PNPM" --dir apps/desktop run "package:linux:${pkgarch}:unsigned:dir"
+  "$PNPM" --dir apps/desktop run package "$target" --unsigned --dir
 }
 
 package() {

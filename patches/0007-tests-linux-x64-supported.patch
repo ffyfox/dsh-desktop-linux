@@ -1,25 +1,17 @@
-diff --git a/apps/desktop-publisher/tests/desktop-auto-update-environment.spec.ts b/apps/desktop-publisher/tests/desktop-auto-update-environment.spec.ts
-index 26ed039..c2bdab2 100644
---- a/apps/desktop-publisher/tests/desktop-auto-update-environment.spec.ts
-+++ b/apps/desktop-publisher/tests/desktop-auto-update-environment.spec.ts
-@@ -111,9 +111,11 @@ describe('desktop auto-update environment', () => {
-       DSH_DESKTOP_AUTO_UPDATE_ENV: 'staging',
-     })).toThrow(/test.*production/u)
-     expect(resolveDesktopAutoUpdateTarget('linux', 'x64')).toBe('linux-x64')
--    expect(() => resolveDesktopAutoUpdateTarget('linux', 'arm64')).toThrow()
-+    expect(() => resolveDesktopAutoUpdateTarget('linux', 'ia32')).toThrow()
-     expect(desktopWebsiteInstallerUrl('linux-x64')).toBe('https://download.deepseek.com/desktop/dsh-latest-linux-x64.AppImage')
-     expect(desktopBuildRecordFilename('linux-x64')).toBe('linux-x64-release.json')
-+    expect(resolveDesktopAutoUpdateTarget('linux', 'arm64')).toBe('linux-arm64')
-+    expect(desktopBuildRecordFilename('linux-arm64')).toBe('linux-arm64-release.json')
-   })
- 
-   it('uses stable metadata by default and nightly metadata when explicitly selected', () => {
 diff --git a/apps/desktop/tests/desktop-build-paths.spec.ts b/apps/desktop/tests/desktop-build-paths.spec.ts
-index 94402da..6f6f072 100644
+index 94402da..d99d05d 100644
 --- a/apps/desktop/tests/desktop-build-paths.spec.ts
 +++ b/apps/desktop/tests/desktop-build-paths.spec.ts
-@@ -100,8 +100,9 @@ describe('desktop build paths', () => {
+@@ -94,14 +94,18 @@ describe('desktop build paths', () => {
+     expect(unpackedDesktopPaths(paths.unsignedArtifacts, 'linux-x64')).toEqual({
+       executable: join(unpacked, 'deepseek-harness'), resources: join(unpacked, 'resources'),
+     })
++    const arm64 = desktopTargetBuildPaths('linux-arm64')
++    expect(unpackedDesktopPaths(arm64.unsignedArtifacts, 'linux-arm64').executable)
++      .toBe(join(arm64.unsignedArtifacts, 'linux-arm64-unpacked', 'deepseek-harness'))
+   })
+
+   it('maps every target to the platform and architecture of the payload it prepares', () => {
      expect(desktopTargetPlatform('mac-arm64')).toEqual({ platform: 'darwin', arch: 'arm64' })
      expect(desktopTargetPlatform('mac-x64')).toEqual({ platform: 'darwin', arch: 'x64' })
      expect(desktopTargetPlatform('win-x64')).toEqual({ platform: 'win32', arch: 'x64' })
@@ -28,9 +20,9 @@ index 94402da..6f6f072 100644
 -    expect(() => desktopTargetPlatform('linux-arm64' as 'mac-x64')).toThrow(/unsupported target/u)
 +    expect(() => desktopTargetPlatform('linux-ia32' as 'mac-x64')).toThrow(/unsupported target/u)
    })
- 
+
    it('resolves environment overrides and rejects unsupported targets', () => {
-@@ -111,7 +112,8 @@ describe('desktop build paths', () => {
+@@ -111,7 +115,9 @@ describe('desktop build paths', () => {
      }, 'darwin', 'arm64')).toBe('mac-x64')
      expect(resolveDesktopBuildTarget({}, 'win32', 'x64')).toBe('win-x64')
      expect(resolveDesktopBuildTarget({}, 'linux', 'x64')).toBe('linux-x64')
@@ -38,19 +30,31 @@ index 94402da..6f6f072 100644
      expect(desktopTargetPlatform('linux-x64')).toEqual({ platform: 'linux', arch: 'x64' })
 -    expect(() => desktopTargetBuildPaths('linux-arm64' as 'mac-x64')).toThrow(/unsupported target/u)
 +    expect(desktopTargetBuildPaths('linux-arm64').root).toContain(join('targets', 'linux-arm64'))
++    expect(() => desktopTargetBuildPaths('linux-ia32' as 'mac-x64')).toThrow(/unsupported target/u)
    })
  })
 diff --git a/apps/desktop/tests/package-target.spec.ts b/apps/desktop/tests/package-target.spec.ts
-index 7c0bdf3..4c3e6c1 100644
+index 7c0bdf3..93deb80 100644
 --- a/apps/desktop/tests/package-target.spec.ts
 +++ b/apps/desktop/tests/package-target.spec.ts
-@@ -42,6 +42,10 @@ describe('desktop package target', () => {
- 
+@@ -36,12 +36,21 @@ describe('desktop package target', () => {
+     expect(desktopElectronBuilderArguments(invocation.target, true)).toContain('--dir')
+   })
+
++  it('builds unsigned Linux ARM64 directories on a native host', () => {
++    const invocation = parseDesktopPackageInvocation(['linux-arm64', '--unsigned', '--dir'], 'linux', 'arm64')
++    expect(invocation).toMatchObject({
++      unsigned: true, directory: true,
++      target: { platform: 'linux', arch: 'arm64', builderPlatform: '--linux', builderArch: '--arm64' },
++    })
++  })
++
+   it('allows an Apple Silicon host to build the Intel target through Rosetta', () => {
+     expect(resolveDesktopPackageTarget('mac-x64', 'darwin', 'arm64').arch).toBe('x64')
+   })
+
    it('rejects unsupported targets and hosts before building', () => {
      expect(() => resolveDesktopPackageTarget('linux-x64', 'linux', 'arm64')).toThrow(/Linux x64/u)
-+    expect(resolveDesktopPackageTarget('linux-arm64', 'linux', 'arm64')).toMatchObject({
-+      platform: 'linux', arch: 'arm64', builderPlatform: '--linux', builderArch: '--arm64',
-+    })
 +    expect(() => resolveDesktopPackageTarget('linux-arm64', 'linux', 'x64')).toThrow(/Linux arm64/u)
      expect(() => resolveDesktopPackageTarget('win-x64', 'darwin', 'arm64')).toThrow(/Windows build host/u)
      expect(() => resolveDesktopPackageTarget('mac-arm64', 'darwin', 'x64')).toThrow(/Apple Silicon/u)

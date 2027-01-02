@@ -176,6 +176,41 @@ class ScriptTests(unittest.TestCase):
         path.chmod(0o755)
         return path
 
+    def build_env(self):
+        (self.upstream / "apps/desktop").mkdir(parents=True)
+        self.stub("pnpm", """case "$1" in
+  --version) echo 11.28.5 ;;
+  run) [[ "$*" == "run --silent probe" ]] ;;
+  --dir) shift 2; echo "build: $* formats=$DSH_DESKTOP_TARGET_FORMATS" ;;
+  *) exit 1 ;;
+esac""")
+        return dict(PATH=f"{self.root}:{os.environ['PATH']}", DSH_DESKTOP_LINUX_HOME="build-home")
+
+    def test_build_targets_and_formats(self):
+        env = self.build_env()
+        env["DSH_DESKTOP_TARGET_FORMATS"] = "rpm"  # 本次选择要覆盖外部环境，尤其是 --dir。
+        self.stub("uname", 'echo "$MACHINE"')
+        self.stub("rpmbuild", '[[ "$*" == --version ]] && touch "$HOME/probed"')
+        for machine, target in [("x86_64", "linux-x64"), ("aarch64", "linux-arm64")]:
+            for mode, formats in [("--appimage", "AppImage"), ("--deb", "deb"), ("--rpm", "rpm"),
+                                  ("--all", "AppImage,deb,rpm"), ("--dir", "")]:
+                with self.subTest(machine=machine, mode=mode):
+                    probe = self.root / "probed"
+                    probe.unlink(missing_ok=True)
+                    output = self.call("scripts/build.sh", mode, MACHINE=machine, **env)
+                    directory = " --dir" if mode == "--dir" else ""
+                    self.assertIn(f"build: run package {target} --unsigned{directory} formats={formats}\n", output)
+                    self.assertEqual(probe.exists(), mode in ("--rpm", "--all"))
+
+    def test_build_stops_before_packaging_if_rpmbuild_fails(self):
+        env = self.build_env()
+        self.stub("rpmbuild", "exit 1")
+        for mode in ("--rpm", "--all"):
+            with self.subTest(mode=mode):
+                output = self.call("scripts/build.sh", mode, success=False, **env)
+                self.assertIn("rpmbuild", output)
+                self.assertNotIn("build: run", output)
+
     def test_smoke_fatal_dialog(self):
         app = self.stub("app", "exec /bin/sleep 20")
         self.stub("Xvfb", "exec /bin/sleep 20")

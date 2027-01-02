@@ -12,11 +12,11 @@
 
 **本地验证（0.4.1-alpha.2，`361c7c02`）**
 
-- 14 个补丁用 Git 和 GNU patch 应用后的源码树逐字节一致。`makepkg --verifysource` 16 项全部通过。
+- 13 个补丁用 Git 和 GNU patch 应用后的源码树逐字节一致。`makepkg --verifysource` 15 项全部通过。
 - x64 的 AppImage、deb、rpm 均已构建并解包验证。三种格式中的内置 CLI、PNG 解码和 SVG 文字渲染均通过。
   `verify.sh --all --runtime` 通过 41 项，0 项失败。因本机没有服务监听 3080 端口，跳过 1 项共存检查。
-- 上游桌面单测 2,501 项通过、47 项跳过，其他相关模块单测 1,869 项和本仓脚本单测 24 项全部通过。
-- ARM64 在 x64 上验证了图片库替换、文件校验值及 ELF 架构。桌面包仍需在 ARM64 上原生构建和运行。
+- 上游桌面端、Host 和发布工具单测共 2,694 项通过、47 项跳过。另有 20 项品牌与构建配置测试、26 项本仓库测试全部通过。
+- 在 x64 上检查了 ARM64 的打包参数、目录和构建配置。桌面包仍需在 ARM64 上原生构建和运行。
 
 **`0008`、`0009`、`0017` 已退役，编号保留。** Host、打包冒烟和内置 CLI 均沿用上游 Electron
 的 Node 模式。Host 可直接读取 `process.resourcesPath`，插件可据此定位 `app.asar/dsh`，
@@ -39,19 +39,23 @@
 `contentView.addChildView`），既没有窗口也没有 `show()` / `ready-to-show`，补丁对新结构是零改动，
 所以整条移除。
 
-## 让 Linux 成为受支持的 target（0001–0007）
+## Linux 多架构和多格式打包（0001–0007）
 
 | 补丁 | 覆盖文件 | 内容 |
 |---|---|---|
-| `0001-desktop-target-model-add-linux-x64.patch` | `desktop-build-paths.{mjs,d.mts}`、`apps/desktop-publisher/src/desktop-auto-update-environment.{mjs,d.mts}`、`apps/desktop-publisher/src/desktop-publish-targets.ts`、`apps/desktop/scripts/desktop-publication-summary.ts`、`retain-desktop-ci.ts` | 上游 0.3.0 已原生支持 `linux-x64`；本补丁只补 `linux-arm64`：target 白名单/联合类型、publisher 的 payload 文件名与发布资格、publication summary 的安装包后缀，以及 `retain-desktop-ci.ts` 中 `route.target` 与保留清单 `target` 的类型收窄（`linux-arm64` 是本地构建目标，不走上游发布路由）。不再新增 `desktopElectronExecutablePath()`——上游的 `preparedElectronExecutable()` 已覆盖 Linux |
-| `0002-package-target-add-linux-x64.patch` | `package-target.ts`、`desktop-upload-plan.ts` | 打包目标表与上传计划只补 `linux-arm64`；宿主守卫改为「宿主架构 == 目标架构」（上游的 Linux 守卫写死 x64；交叉构建在 prepare 阶段即需执行目标平台的 Electron / Node / Python，必须原生构建） |
+| `0001-desktop-target-model-add-linux-x64.patch` | `desktop-build-paths.{mjs,d.mts}`、`retain-desktop-ci.ts` | 在上游已有的 `linux-x64` 基础上增加 `linux-arm64` 构建目标和解包目录。上游 CI 归档仍按原发布目标清单校验 |
+| `0002-package-target-add-linux-x64.patch` | `package-target.ts` | 为 `linux-arm64` 选择 electron-builder 参数。Linux 打包时会运行目标平台的 Electron，构建机与目标架构必须一致。自动编号和发布记录沿用上游的目标限制 |
 | `0003-electron-builder-linux-configuration.patch` | `electron-builder-config.mjs`、`electron-builder.config.d.mts`、`tests/installer-packaging.spec.ts` | 增加 deb/rpm 目标、包元数据、依赖和 `DSH_DESKTOP_TARGET_FORMATS` 格式选择，改用可缩放的 SVG 图标。保留上游 ASAR 布局，按目标架构解包 `landlock-run`，让系统能直接执行该文件。单测覆盖 ASAR、解包路径和 fpm 依赖 |
 | `0004-prepare-target-electron-distribution.patch` | `prepare-dsh.ts`、`runtime-file-policy.ts`、`tests/runtime-file-policy.spec.ts` | 将上游的 Linux sharp 替换规则扩展到 ARM64。复制依赖时排除标准 sharp 及对应架构的原生包，避免与 Electron 加载的 GLib 冲突。x64 仍用上游的 `@janhapke/sharp-electron` |
-| `0005-desktop-linux-release-settings.patch` | `desktop-toolchain-preflight.ts` | 只剩 `rpmbuild` 预检：本次构建选了 rpm 才在打包最前面探 `rpmbuild`。上游 0.3.0 的 `--unsigned` 路径改用 `localUnsignedPackageEnvironment`，不再读 `.env.linux`；原先的 `.env.linux` 模板、Linux 白名单、策略 origin 与包元数据校验均已由上游覆盖或移入 `0003`/`0011` |
-| `0006-desktop-package-linux-scripts.patch` | `apps/desktop/package.json`、`scripts/client-build-environment{,.host.spec}.ts`、`packages/client/ui-brand-official/src/client/index.ts` 与其单测 | 上游已占用 `package:linux:x64` / `:local`；本补丁补 `package:linux:{x64,arm64}:unsigned` 与 `:unsigned:dir`（避开命名冲突），并保留未签名 Linux 包的官方品牌层适配（见下）。品牌单测跟随 Cordis `Fiber.then` 调整，改用 `await subject.ctx.use(...)` 注册插件 |
-| `0007-tests-linux-x64-supported.patch` | `apps/desktop/tests/{desktop-build-paths,package-target}.spec.ts`、`apps/desktop-publisher/tests/desktop-auto-update-environment.spec.ts` | 上游已测试 `linux-x64`；本补丁只补 `linux-arm64` 的目标解析、打包目标与未打包目录断言 |
+| `0006-desktop-package-linux-scripts.patch` | `scripts/client-build-environment{,.host.spec}.ts`、`packages/client/ui-brand-official/src/client/index.ts` 与其单测 | 未签名包使用 `local` 构建配置，保留应用标题和侧栏品牌标识。构建记录仍标为 `local`，未选择构建配置的 Web 版本沿用原有行为 |
+| `0007-tests-linux-x64-supported.patch` | `apps/desktop/tests/{desktop-build-paths,package-target}.spec.ts` | 验证 ARM64 目标解析、解包目录和 `--unsigned --dir` 参数，并确认两种架构均拒绝交叉构建 |
 
-`0006` 同时负责未签名 Linux 包的品牌层：`package:linux:*:unsigned*` 脚本一律走 `--unsigned`（上游的 `package:linux:x64` / `:local` 原样保留），上游会让未签名包改用 `build --profile local`，若不调整会使侧栏与窗口标题呈现为「本地构建」。因此 `scripts/client-build-environment.ts` 在 `local` profile 补上 `DSH_CLIENT_TITLE`（复用 `OFFICIAL_CLIENT_BUILD_ENVIRONMENT` 常量），`ui-brand-official` 的守卫从「不是 `official` 就返回」改为「**没有**选 profile 才返回」（未选 profile 的纯 web 构建仍留空）；构建记录本身仍保持 `DSH_CLIENT_BUILD_PROFILE: local`，不冒充 `official`，不影响 `pack-local-packages` 与打包记录配对校验。
+`scripts/build.sh` 和 `PKGBUILD` 都调用上游的 `pnpm run package <target> --unsigned`，按架构选择
+`linux-x64` 或 `linux-arm64`。只生成解包目录时追加 `--dir`。本项目自行发布两种架构的安装包，
+因此只给上游构建流程增加 ARM64 支持。上游自动更新和发布工具仍不接受 `linux-arm64`。
+
+**`0005` 已退役，编号保留。** `scripts/build.sh` 仅在 `--rpm` 和 `--all` 时预检 `rpmbuild --version`，
+20 秒内未成功就停止构建。直接调用上游打包命令会跳过这项预检。
 
 ### ARM64 图片处理（0004）
 
@@ -71,10 +75,8 @@ ARM64 在打包阶段使用 `sharp@0.35.6`、`@img-custom/sharp-linux-arm64@0.35
 | `0011-desktop-linux-package-metadata.patch` | `desktop-linux-packages.{mjs,d.mts}`、`tests/desktop-linux-packages.spec.ts` | 新增 `resolveDesktopLinuxFormats()`（`DSH_DESKTOP_TARGET_FORMATS`，缺省只出 AppImage）与 `resolveDesktopLinuxPackageMetadata()`（deb/rpm 必须给 `Name <email>` 形式的 maintainer 和绝对 http(s) homepage，两者一起报错） |
 | `0012-desktop-build-commit-release-archive.patch` | `desktop-build-commit.{mjs,d.mts}`、`tests/desktop-build-commit.spec.ts` | `readDesktopBuildCommit()` 先认环境里记下的 `DSH_DESKTOP_BUILD_COMMIT` / `_DIRTY`（打包入口读一次、再传给每个子进程，子进程跑在构建树上），没有才读 git checkout，两者都没有才报错。上游从 checkout 构建，distro 打包从 release 源码包构建，后者没有 `.git`，而它的构建树常常就落在打包仓库自己的工作树里（见「注意」） |
 
-`0003` 消费 `0011`：格式选择和包元数据的**规则**只有一份（`0011`），`0003` 拿去配 electron-builder；
-`0005` 只用 `resolveDesktopLinuxFormats()` 判断要不要预检 `rpmbuild`。包元数据现在由 `0003` 在生成
-配置时校验（`resolveDesktopLinuxPackageMetadata()`），`build.sh` 直接导出 maintainer/homepage，
-不再经过 `.env.linux`。
+`build.sh` 通过环境变量传入格式、维护者和主页。`0003` 生成 electron-builder 配置时调用 `0011` 的
+`resolveDesktopLinuxFormats()` 解析格式，调用 `resolveDesktopLinuxPackageMetadata()` 校验包元数据。
 
 ## 让 Linux 也有托盘（0013）
 
@@ -304,15 +306,13 @@ Debian 13 纯 X11（GNOME 48 / Xorg，0.3.0-rc.5 AppImage，1280×820，Depth 32
   它不属于 Linux 移植，而且上游一旦自己修，我们的补丁就会变成重复改动、下次同步必然冲突。
   挡在门口的是 `scripts/select-pnpm.sh`（`build.sh` / `dev-desktop.sh` 共用）：选 pnpm 时先照上游
   那三处的写法探一次入口，不合用就退到 `~/.local/share/dsh-pnpm-11`，都没有再打印安装命令。
-- **dev 模式也需要 `0001`**——`dev.ts` 虽然不走 `package-target.ts`，
-  但会调用 `resolveDesktopBuildTarget()`，Linux 上抛 `unsupported target linux-x64`。
+- **ARM64 开发模式也需要 `0001`。** `dev.ts` 调用 `resolveDesktopBuildTarget()` 解析本机目标。
 - 上游有手写的 `.d.mts` 声明文件，改 `.mjs` 的 JSDoc **不够**，类型联合必须同步改 `.d.mts`，
   否则 `tsc` 报错。
 - **策略 opt-out 已由上游接管（`0010` 退役）。** 上游 0.3.0 的 `electron-builder-config` 对非 Windows 的
-  unsigned 构建直接跳过策略，`validateDesktopPackageEnvironment` 也在 Linux unsigned 时提前返回；
-  `0003` 不再改策略判断，`0005` 也不再处理 origin。
+  unsigned 构建直接跳过策略，`validateDesktopPackageEnvironment` 也在 Linux unsigned 时提前返回。
 - **Linux unsigned 路径不再读 `.env.linux`（0.3.0 起）。** 上游用 `localUnsignedPackageEnvironment()` 直接给出
-  `DSH_DESKTOP_APP_ID=com.deepseek.harness` 并剥掉发布设置；本项目的 `build.sh` 用 `package:linux:*:unsigned*`，
+  `DSH_DESKTOP_APP_ID=com.deepseek.harness` 并剥掉发布设置。本项目的 `build.sh` 使用 `--unsigned`，
   maintainer/homepage 直接从环境导出，`DSH_DESKTOP_TARGET_FORMATS` 仍只作为一次构建的选择器（不是发布设置）。
 - **Linux 不接上游的 `DSH_PACKAGING_PRESET`。** 预设是给「打包机上的签名凭据」用的；Linux 产物无签名，
   我们的 PKGBUILD 从不设它，`build.sh` 也只走 unsigned 路径。
